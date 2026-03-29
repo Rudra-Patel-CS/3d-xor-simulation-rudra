@@ -1,0 +1,2247 @@
+  <!DOCTYPE html>
+  <html lang="en">
+  <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Multicore Processor Architecture – 3D Explorer</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&family=Exo+2:wght@300;400;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #020810;
+      --panel: rgba(0,20,50,0.85);
+      --accent: #00f0ff;
+      --accent2: #ff6b35;
+      --accent3: #7fff00;
+      --text: #c8e8ff;
+      --dim: #4a6a8a;
+      --glow: 0 0 20px rgba(0,240,255,0.5);
+      --glow2: 0 0 20px rgba(255,107,53,0.5);
+    }
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { background: var(--bg); color: var(--text); font-family: 'Exo 2', sans-serif; overflow: hidden; height: 100vh; width: 100vw; }
+
+    /* NAV */
+    #nav {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+      display: flex; align-items: center; padding: 0 24px;
+      height: 56px; background: rgba(2,8,16,0.95);
+      border-bottom: 1px solid rgba(0,240,255,0.2);
+      backdrop-filter: blur(10px);
+    }
+    #nav-title {
+      font-family: 'Orbitron', monospace; font-size: 13px; font-weight: 900;
+      color: var(--accent); letter-spacing: 3px; margin-right: 32px; white-space: nowrap;
+    }
+    #nav-pages { display: flex; gap: 4px; flex:1; overflow-x: auto; }
+    #nav-pages::-webkit-scrollbar { display:none; }
+    .nav-btn {
+      background: transparent; border: 1px solid transparent;
+      color: var(--dim); font-family: 'Share Tech Mono', monospace;
+      font-size: 10px; padding: 5px 10px; cursor: pointer;
+      border-radius: 3px; white-space: nowrap; transition: all 0.2s;
+      letter-spacing: 1px;
+    }
+    .nav-btn:hover { color: var(--accent); border-color: rgba(0,240,255,0.3); }
+    .nav-btn.active { color: var(--accent); border-color: var(--accent); background: rgba(0,240,255,0.08); box-shadow: var(--glow); }
+    #nav-counter { font-family: 'Orbitron', monospace; font-size: 11px; color: var(--dim); margin-left: 16px; }
+
+    /* MAIN LAYOUT */
+    #app { display: flex; height: 100vh; padding-top: 56px; }
+
+    /* 3D CANVAS */
+    #canvas-wrap {
+      flex: 1; position: relative; min-width: 0;
+    }
+    canvas { display: block; width: 100% !important; height: 100% !important; }
+
+    /* HUD overlay */
+    #hud {
+      position: absolute; top: 12px; left: 16px;
+      font-family: 'Share Tech Mono', monospace; font-size: 11px; color: var(--dim);
+      pointer-events: none; max-width: 40%;
+    }
+    #hud-title { font-size: 20px; font-family: 'Orbitron', monospace; font-weight: 700; color: var(--accent); margin-bottom: 2px; text-shadow: var(--glow); }
+    #hud-sub { font-size: 11px; color: var(--text); margin-bottom: 4px; }
+    #hud-hint { font-size: 9px; color: var(--dim); }
+
+    /* DATA FLOW LEGEND */
+    #legend {
+      position: absolute; bottom: 80px; left: 16px;
+      background: rgba(2,8,16,0.8); border: 1px solid rgba(0,240,255,0.15);
+      border-radius: 6px; padding: 8px 12px;
+      font-family: 'Share Tech Mono', monospace; font-size: 9px;
+      backdrop-filter: blur(6px); z-index: 45;
+    }
+    .leg-row { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+    .leg-dot { width: 7px; height: 7px; border-radius: 50%; }
+
+    /* RIGHT PANEL */
+    #panel {
+      width: 360px; min-width: 320px; max-width: 400px;
+      background: var(--panel);
+      border-left: 1px solid rgba(0,240,255,0.15);
+      display: flex; flex-direction: column;
+      overflow: hidden; backdrop-filter: blur(12px);
+    }
+    #panel-header {
+      padding: 16px 20px 12px;
+      border-bottom: 1px solid rgba(0,240,255,0.1);
+      font-family: 'Orbitron', monospace;
+    }
+    #panel-page-label { font-size: 10px; color: var(--dim); letter-spacing: 2px; margin-bottom: 4px; }
+    #panel-title { font-size: 16px; color: var(--accent); font-weight: 700; }
+    #panel-desc { font-size: 12px; color: var(--text); margin-top: 6px; line-height: 1.6; }
+
+    /* INFO CARDS */
+    #info-cards { padding: 12px 16px; flex-shrink: 0; }
+    .info-card {
+      background: rgba(0,240,255,0.04); border: 1px solid rgba(0,240,255,0.12);
+      border-radius: 6px; padding: 10px 12px; margin-bottom: 8px;
+      font-size: 11px; line-height: 1.6;
+    }
+    .info-card-title { font-family: 'Orbitron', monospace; font-size: 9px; color: var(--accent2); letter-spacing: 2px; margin-bottom: 4px; }
+
+    /* Q&A SECTION */
+    #qa-wrap {
+      flex: 1; overflow-y: auto; padding: 0 16px 16px;
+    }
+    #qa-wrap::-webkit-scrollbar { width: 4px; }
+    #qa-wrap::-webkit-scrollbar-track { background: transparent; }
+    #qa-wrap::-webkit-scrollbar-thumb { background: rgba(0,240,255,0.2); border-radius: 2px; }
+    #qa-label { font-family: 'Orbitron', monospace; font-size: 9px; color: var(--accent3); letter-spacing: 2px; margin-bottom: 10px; }
+    .qa-item { margin-bottom: 10px; border-radius: 6px; overflow: hidden; }
+    .qa-q {
+      background: rgba(0,240,255,0.07); border: 1px solid rgba(0,240,255,0.15);
+      padding: 10px 12px; font-size: 12px; cursor: pointer; font-weight: 600;
+      display: flex; justify-content: space-between; align-items: center;
+      transition: background 0.2s; color: var(--accent);
+    }
+    .qa-q:hover { background: rgba(0,240,255,0.12); }
+    .qa-arrow { font-size: 10px; transition: transform 0.3s; color: var(--dim); }
+    .qa-a {
+      background: rgba(0,10,25,0.8); border: 1px solid rgba(0,240,255,0.08);
+      border-top: none; padding: 0 12px; max-height: 0; overflow: hidden;
+      transition: max-height 0.35s ease, padding 0.2s;
+      font-size: 11px; line-height: 1.7; color: var(--text);
+    }
+    .qa-item.open .qa-a { max-height: 200px; padding: 10px 12px; }
+    .qa-item.open .qa-arrow { transform: rotate(180deg); }
+
+    /* PAGE TRANSITIONS */
+    #canvas-wrap, #panel { transition: opacity 0.3s; }
+    .fade-out { opacity: 0; }
+
+    /* ARROWS */
+    #page-arrows {
+      position: absolute; bottom: 16px; right: 16px;
+      display: flex; gap: 8px; z-index: 60;
+    }
+    
+    .arr-btn {
+      background: rgba(0,20,50,0.8); border: 1px solid rgba(0,240,255,0.3);
+      color: var(--accent); font-family: 'Orbitron', monospace;
+      font-size: 14px; width: 36px; height: 36px;
+      border-radius: 4px; cursor: pointer; transition: all 0.2s;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .arr-btn:hover { background: rgba(0,240,255,0.15); box-shadow: var(--glow); }
+    .arr-btn:disabled { opacity: 0.3; cursor: default; }
+
+    /* SCAN LINE */
+    body::after {
+      content:''; position:fixed; inset:0; pointer-events:none; z-index:200;
+      background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px);
+    }
+
+    /* TOOLTIP */
+    #tooltip {
+      position: fixed; display: none; pointer-events: none; z-index: 300;
+      background: rgba(0,20,50,0.95); border: 1px solid var(--accent);
+      border-radius: 6px; padding: 8px 14px; font-family: 'Share Tech Mono', monospace;
+      font-size: 12px; color: var(--accent); box-shadow: var(--glow);
+      backdrop-filter: blur(8px); max-width: 220px;
+    }
+    #tooltip .tip-label { font-family: 'Orbitron', monospace; font-size: 10px; color: var(--accent2); letter-spacing: 1px; margin-bottom: 3px; }
+
+    /* CONTROLS BAR */
+    #controls-bar {
+      position: absolute; bottom: 8px; left: 16px; right: 110px;
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      background: rgba(2,8,16,0.9); border: 1px solid rgba(0,240,255,0.15);
+      border-radius: 8px; padding: 6px 12px;
+      font-family: 'Share Tech Mono', monospace; font-size: 10px;
+      backdrop-filter: blur(8px); z-index: 50;
+    }
+    .ctrl-group { display: flex; align-items: center; gap: 5px; }
+    .ctrl-label { color: var(--dim); font-size: 9px; letter-spacing: 1px; text-transform: uppercase; }
+    .ctrl-btn {
+      background: rgba(0,240,255,0.08); border: 1px solid rgba(0,240,255,0.25);
+      color: var(--accent); font-family: 'Share Tech Mono', monospace;
+      font-size: 10px; padding: 4px 8px; border-radius: 4px; cursor: pointer;
+      transition: all 0.2s; letter-spacing: 0.5px; white-space: nowrap;
+    }
+    .ctrl-btn:hover { background: rgba(0,240,255,0.18); box-shadow: 0 0 8px rgba(0,240,255,0.3); }
+    .ctrl-btn.active { background: rgba(0,240,255,0.2); border-color: var(--accent); box-shadow: var(--glow); color: #fff; }
+    .ctrl-btn.accent2 { border-color: rgba(255,107,53,0.3); color: var(--accent2); }
+    .ctrl-btn.accent2.active { border-color: var(--accent2); box-shadow: var(--glow2); background: rgba(255,107,53,0.2); }
+    #speed-slider {
+      -webkit-appearance: none; width: 70px; height: 4px; background: rgba(0,240,255,0.2);
+      border-radius: 2px; outline: none;
+    }
+    #speed-slider::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%;
+      background: var(--accent); cursor: pointer; box-shadow: 0 0 8px rgba(0,240,255,0.6);
+    }
+    .ctrl-divider { width: 1px; height: 20px; background: rgba(0,240,255,0.15); }
+    #core-toggle-wrap, #step-controls { display: none; }
+
+    /* SIM CONTROLS (left side) */
+    #sim-controls {
+      position: absolute; left: 16px; top: 80px; z-index: 50;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    #sim-controls .ctrl-btn { font-size: 9px; padding: 3px 8px; }
+
+    /* CPU STATS (right side, below perf-counters) */
+    #cpu-stats {
+      position: absolute; top: 160px; right: 16px; z-index: 48;
+      background: rgba(0,20,50,0.85); color: var(--text);
+      padding: 8px 10px; border-radius: 6px;
+      border: 1px solid rgba(0,240,255,0.2);
+      font-size: 10px; font-family: 'Share Tech Mono', monospace;
+      backdrop-filter: blur(6px); width: 130px;
+    }
+
+    /* CPU COMPARE (right side, above controls bar) */
+    #cpu-compare {
+      position: absolute; bottom: 50px; right: 110px; z-index: 48;
+      background: rgba(0,20,50,0.9); color: white;
+      padding: 10px; border-radius: 8px;
+      border: 1px solid rgba(0,240,255,0.2);
+      width: 180px; font-size: 11px;
+      font-family: 'Share Tech Mono', monospace;
+      backdrop-filter: blur(6px);
+    }
+
+    /* PERF COUNTERS */
+    #perf-counters {
+      position: absolute; top: 12px; right: 16px; z-index: 50;
+      background: rgba(2,8,16,0.85); border: 1px solid rgba(127,255,0,0.2);
+      border-radius: 6px; padding: 8px 12px;
+      font-family: 'Share Tech Mono', monospace; font-size: 10px;
+      backdrop-filter: blur(6px);
+    }
+    .perf-row { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 3px; }
+    .perf-label { color: var(--dim); font-size: 10px; }
+    .perf-val { color: var(--accent3); font-weight: bold; font-size: 10px; }
+    .perf-bar { height: 3px; background: rgba(127,255,0,0.15); border-radius: 2px; margin-top: 2px; }
+    .perf-bar-fill { height: 100%; background: var(--accent3); border-radius: 2px; transition: width 0.3s; }
+
+    /* QUIZ MODAL */
+    #quiz-modal {
+      display: none; position: fixed; inset: 0; z-index: 500;
+      background: rgba(2,8,16,0.92); backdrop-filter: blur(12px);
+      align-items: center; justify-content: center;
+    }
+    #quiz-modal.show { display: flex; }
+    #quiz-box {
+      background: rgba(0,20,50,0.95); border: 1px solid var(--accent);
+      border-radius: 12px; padding: 28px 32px; max-width: 500px; width: 90%;
+      box-shadow: 0 0 40px rgba(0,240,255,0.2);
+    }
+    #quiz-title { font-family: 'Orbitron', monospace; font-size: 14px; color: var(--accent); margin-bottom: 6px; letter-spacing: 2px; }
+    #quiz-question { font-size: 15px; color: var(--text); margin-bottom: 18px; line-height: 1.6; }
+    .quiz-option {
+      display: block; width: 100%; text-align: left;
+      background: rgba(0,240,255,0.05); border: 1px solid rgba(0,240,255,0.15);
+      color: var(--text); font-family: 'Exo 2', sans-serif; font-size: 13px;
+      padding: 10px 14px; margin-bottom: 8px; border-radius: 6px; cursor: pointer;
+      transition: all 0.2s;
+    }
+    .quiz-option:hover { background: rgba(0,240,255,0.12); border-color: var(--accent); }
+    .quiz-option.correct { background: rgba(0,255,100,0.2); border-color: #00ff66; color: #00ff66; }
+    .quiz-option.wrong { background: rgba(255,50,50,0.2); border-color: #ff4444; color: #ff4444; }
+    #quiz-result { font-family: 'Orbitron', monospace; font-size: 13px; margin-top: 14px; min-height: 20px; }
+    #quiz-close {
+      margin-top: 16px; background: transparent; border: 1px solid var(--accent);
+      color: var(--accent); font-family: 'Orbitron', monospace; font-size: 11px;
+      padding: 8px 20px; border-radius: 4px; cursor: pointer; transition: all 0.2s;
+    }
+    #quiz-close:hover { background: rgba(0,240,255,0.15); box-shadow: var(--glow); }
+    #quiz-trigger {
+      position: absolute; top: 12px; right: 160px; z-index: 55;
+      background: rgba(255,107,53,0.1); border: 1px solid rgba(255,107,53,0.3);
+      color: var(--accent2); font-family: 'Orbitron', monospace; font-size: 10px;
+      padding: 5px 12px; border-radius: 4px; cursor: pointer; transition: all 0.2s;
+      letter-spacing: 1px;
+    }
+    #quiz-trigger:hover { background: rgba(255,107,53,0.2); box-shadow: var(--glow2); }
+
+    /* CLICK HIGHLIGHT */
+    .click-info {
+      position: absolute; z-index: 55; pointer-events: none;
+      background: rgba(0,20,50,0.9); border: 1px solid var(--accent2);
+      border-radius: 6px; padding: 8px 12px; font-family: 'Share Tech Mono', monospace;
+      font-size: 11px; color: var(--accent2); box-shadow: var(--glow2);
+      animation: fadeInUp 0.3s ease; max-width: 240px;
+    }
+    @keyframes fadeInUp { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+
+    /* LEGEND BLINK */
+    @keyframes legendBlink {
+      0%, 100% { opacity: 1; box-shadow: 0 0 6px currentColor; }
+      50% { opacity: 0.4; box-shadow: 0 0 2px currentColor; }
+    }
+    .leg-dot { animation: legendBlink 1.5s ease-in-out infinite; }
+
+    /* ============================================ */
+    /* RESPONSIVE BREAKPOINTS                       */
+    /* ============================================ */
+
+    /* Large tablets / small desktops */
+    @media (max-width: 1100px) {
+      #panel { width: 300px; min-width: 260px; }
+      #cpu-compare { width: 160px; font-size: 10px; right: 90px; bottom: 44px; }
+      #cpu-compare h3 { font-size: 10px !important; }
+      #cpu-compare select { font-size: 11px !important; }
+      #cpu-stats { width: 120px; font-size: 9px; }
+      #hud-title { font-size: 18px; }
+      #sim-controls .ctrl-btn { font-size: 8px; padding: 2px 6px; }
+    }
+
+    /* Tablets */
+    @media (max-width: 900px) {
+      #nav-title { font-size: 11px; letter-spacing: 1px; margin-right: 12px; }
+      .nav-btn { font-size: 9px; padding: 4px 6px; }
+      #panel { width: 260px; min-width: 220px; }
+      #panel-title { font-size: 14px; }
+      #panel-desc { font-size: 11px; }
+      .info-card { font-size: 10px; padding: 8px 10px; }
+      #cpu-compare { display: none; }
+      #controls-bar { right: 90px; font-size: 9px; gap: 6px; padding: 5px 10px; }
+      #hud { max-width: 50%; }
+      #hud-title { font-size: 16px; }
+      #hud-sub { font-size: 10px; }
+      #hud-hint { font-size: 8px; }
+      #sim-controls { top: 70px; gap: 3px; }
+      #sim-controls .ctrl-btn { font-size: 8px; padding: 2px 5px; }
+      #legend { bottom: 50px; padding: 6px 8px; font-size: 8px; }
+    }
+
+    /* Mobile landscape + small tablets */
+    @media (max-width: 768px) {
+      #app { flex-direction: column; }
+      #panel {
+        width: 100%; max-width: 100%; min-width: 0;
+        border-left: none; border-top: 1px solid rgba(0,240,255,0.15);
+        height: 50vh; flex: none;
+      }
+      #canvas-wrap { height: 50vh; flex: none; }
+      #controls-bar { bottom: 6px; left: 8px; right: 80px; gap: 6px; padding: 4px 8px; font-size: 9px; }
+      #controls-bar .ctrl-divider { height: 14px; }
+      #speed-slider { width: 50px !important; }
+      #page-arrows { bottom: 6px; right: 8px; }
+      .arr-btn { width: 30px; height: 30px; font-size: 12px; }
+      #perf-counters { top: 8px; right: 8px; padding: 6px 8px; }
+      #cpu-stats { top: 90px; right: 8px; width: 110px; padding: 6px 8px; font-size: 9px; }
+      #cpu-compare { display: none; }
+      #quiz-trigger { top: 8px; right: 120px; font-size: 9px; padding: 4px 8px; }
+      #sim-controls { top: 60px; left: 8px; gap: 2px; }
+      #sim-controls .ctrl-btn { font-size: 8px; padding: 2px 5px; }
+      #hud { top: 8px; left: 8px; max-width: 45%; }
+      #hud-title { font-size: 14px; }
+      #hud-sub { font-size: 9px; }
+      #hud-hint { display: none; }
+      #legend { bottom: 40px; left: 8px; font-size: 8px; padding: 5px 8px; }
+      .leg-dot { width: 6px; height: 6px; }
+    }
+
+    /* Mobile portrait */
+    @media (max-width: 480px) {
+      #nav { padding: 0 8px; height: 44px; }
+      #nav-title { font-size: 9px; letter-spacing: 1px; margin-right: 8px; }
+      .nav-btn { font-size: 8px; padding: 3px 4px; }
+      #nav-counter { font-size: 9px; margin-left: 8px; }
+      #app { padding-top: 44px; }
+      #canvas-wrap { height: 45vh; }
+      #panel { height: 55vh; }
+      #panel-header { padding: 10px 12px 8px; }
+      #panel-page-label { font-size: 8px; }
+      #panel-title { font-size: 13px; }
+      #panel-desc { font-size: 10px; line-height: 1.4; }
+      #info-cards { padding: 8px 10px; }
+      .info-card { padding: 6px 8px; margin-bottom: 6px; font-size: 10px; }
+      .info-card-title { font-size: 8px; }
+      #qa-wrap { padding: 0 10px 10px; }
+      .qa-q { padding: 8px 10px; font-size: 11px; }
+      .qa-a { font-size: 10px; }
+      #controls-bar { bottom: 4px; left: 4px; right: 70px; gap: 4px; padding: 3px 6px; font-size: 8px; }
+      .ctrl-label { font-size: 7px; }
+      .ctrl-btn { font-size: 8px; padding: 2px 5px; }
+      #speed-slider { width: 40px !important; }
+      #page-arrows { bottom: 4px; right: 4px; gap: 4px; }
+      .arr-btn { width: 28px; height: 28px; font-size: 11px; }
+      #sim-controls { top: 55px; left: 4px; gap: 2px; }
+      #sim-controls .ctrl-btn { font-size: 7px; padding: 2px 4px; }
+      #perf-counters { top: 4px; right: 4px; padding: 4px 6px; font-size: 9px; }
+      #cpu-stats { top: 75px; right: 4px; width: 100px; padding: 4px 6px; font-size: 8px; }
+      #quiz-trigger { top: 4px; right: 100px; font-size: 8px; padding: 3px 6px; }
+      #hud { top: 4px; left: 4px; max-width: 40%; }
+      #hud-title { font-size: 12px; }
+      #hud-sub { font-size: 8px; }
+      #legend { bottom: 34px; left: 4px; font-size: 7px; padding: 4px 6px; }
+      #quiz-box { padding: 18px 20px; }
+      #quiz-title { font-size: 12px; }
+      #quiz-question { font-size: 13px; }
+      .quiz-option { font-size: 11px; padding: 8px 10px; }
+    }
+  </style>
+  </head>
+  <body>
+
+  <div id="nav">
+    <div id="nav-title">⬡ MULTICORE 3D</div>
+    <div id="nav-pages"></div>
+    <div id="nav-counter">01/10</div>
+  </div>
+
+  <div id="app">
+    <div id="canvas-wrap">
+      <canvas id="c"></canvas>
+      <div id="hud">
+        <div id="hud-title">OVERVIEW</div>
+        <div id="hud-sub">Multicore Processor Architecture</div>
+        <div id="hud-hint">🖱 Drag to rotate · Scroll to zoom · Click objects to inspect</div>
+      </div>
+      <div id="legend"></div>
+      <div id="tooltip"><div class="tip-label"></div><div class="tip-body"></div></div>
+      <button id="quiz-trigger" onclick="openQuiz()">📝 QUIZ</button>
+
+      <!-- Advanced Simulations Controls -->
+      <div id="sim-controls">
+        <button id="voice-toggle-btn" class="ctrl-btn accent2" onclick="toggleVoice()">🔊 Voice</button>
+        <button class="ctrl-btn" style="color:#ffcc00; border-color:#ffcc00;" onclick="window.speechSynthesis.cancel()">⛔ Stop</button>
+        <button class="ctrl-btn accent2" onclick="startTour()">🎥 Tour</button>
+        <button class="ctrl-btn accent2" onclick="runTaskSimulation()">🚀 Task Sim</button>
+        <button class="ctrl-btn accent2" onclick="simulateCache(true)">⚡ Hit</button>
+        <button class="ctrl-btn accent2" onclick="simulateCache(false)">🐢 Miss</button>
+        <button class="ctrl-btn" style="color:#ff4444; border-color:#ff4444;" onclick="disableCore()">🔥 Disable</button>
+      </div>
+
+      <!-- CPU Stats Live Panel -->
+      <div id="cpu-stats">
+        <div style="color:var(--accent); font-family:'Orbitron', monospace; font-size:8px; margin-bottom:4px;">LIVE CPU LOAD</div>
+        <div class="perf-row"><span class="perf-label">Core 1</span><span class="perf-val" id="core1">0%</span></div>
+        <div class="perf-row"><span class="perf-label">Core 2</span><span class="perf-val" id="core2">0%</span></div>
+        <div class="perf-row"><span class="perf-label">Core 3</span><span class="perf-val" id="core3">0%</span></div>
+        <div class="perf-row"><span class="perf-label">Core 4</span><span class="perf-val" id="core4">0%</span></div>
+      </div>
+
+      <!-- Real CPU Comparison -->
+      <div id="cpu-compare">
+        <h3 style="color:var(--accent); font-family:'Orbitron', monospace; font-size:10px; margin:0 0 6px 0; text-transform:uppercase;">CPU Architecture</h3>
+        <select id="cpuSelect" onchange="updateCPUInfo()" style="
+          width: 100%; padding: 4px; background: #020810; color: white; border: 1px solid #334455; border-radius: 4px; outline: none; margin-bottom: 6px; font-family: inherit; font-size: 11px;
+        ">
+          <option value="intel">Intel Core i7</option>
+          <option value="amd">AMD Ryzen 7</option>
+          <option value="mobile">Mobile CPU</option>
+          <option value="desktop">Desktop Workstation</option>
+        </select>
+        <div id="cpuInfo" style="line-height: 1.4; font-size: 10px; color: #aaaaaa;">
+          Loading...
+        </div>
+      </div>
+
+      <div id="perf-counters">
+        <div class="perf-row"><span class="perf-label">Tasks/sec</span><span class="perf-val" id="perf-tasks">0</span></div>
+        <div class="perf-row"><span class="perf-label">CPU Usage</span><span class="perf-val" id="perf-cpu">0%</span></div>
+        <div class="perf-bar"><div class="perf-bar-fill" id="perf-bar-fill" style="width:0%"></div></div>
+      </div>
+      <div id="controls-bar">
+        <div class="ctrl-group">
+          <span class="ctrl-label">Speed</span>
+          <span style="color:var(--dim)">Slow</span>
+          <input type="range" id="speed-slider" min="1" max="5" step="1" value="3">
+          <span style="color:var(--dim)">Fast</span>
+        </div>
+        <div class="ctrl-divider"></div>
+        <div class="ctrl-group">
+          <span class="ctrl-label">Mode</span>
+          <button class="ctrl-btn" id="btn-structure" onclick="setMode('structure')">Structure</button>
+          <button class="ctrl-btn active" id="btn-working" onclick="setMode('working')">Working</button>
+        </div>
+        <div class="ctrl-divider"></div>
+        <div class="ctrl-group" id="core-toggle-wrap">
+          <span class="ctrl-label">Cores</span>
+          <button class="ctrl-btn accent2" id="btn-single" onclick="setCoreMode('single')">Single</button>
+          <button class="ctrl-btn accent2 active" id="btn-multi" onclick="setCoreMode('multi')">Multi</button>
+        </div>
+        <div class="ctrl-group" id="step-controls">
+          <span class="ctrl-label">Pipeline</span>
+          <button class="ctrl-btn" id="btn-step" onclick="nextStep()">▶ Next Step</button>
+          <span id="step-label" style="color:var(--accent)">Stage 1/4</span>
+        </div>
+      </div>
+      <div id="page-arrows">
+        <button class="arr-btn" id="btn-prev" onclick="changePage(-1)">‹</button>
+        <button class="arr-btn" id="btn-next" onclick="changePage(1)">›</button>
+      </div>
+    </div>
+
+    <div id="panel">
+      <div id="panel-header">
+        <div id="panel-page-label">PAGE 01 — OVERVIEW</div>
+        <div id="panel-title">Multicore Processor</div>
+        <div id="panel-desc">A multicore processor integrates two or more independent processing cores on a single chip, enabling true parallel execution of multiple tasks.</div>
+      </div>
+      <div id="info-cards"></div>
+      <div id="qa-wrap">
+        <div id="qa-label">▸ QUICK QUESTIONS</div>
+        <div id="qa-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="quiz-modal">
+    <div id="quiz-box">
+      <div id="quiz-title">⬡ QUICK QUIZ</div>
+      <div id="quiz-question"></div>
+      <div id="quiz-options"></div>
+      <div id="quiz-result"></div>
+      <button id="quiz-close" onclick="closeQuiz()">CLOSE</button>
+    </div>
+  </div>
+
+  <script>
+  // ============================================================
+  // PAGE DATA
+  // ============================================================
+  const PAGES = [
+    {
+      id: 0, nav: "01 Overview", hudTitle: "OVERVIEW", hudSub: "Multicore Processor Architecture",
+      panelTitle: "Multicore Processor",
+      panelLabel: "PAGE 01 — OVERVIEW",
+      desc: "A multicore processor integrates two or more independent processing cores on a single chip, enabling true parallel execution of multiple tasks simultaneously.",
+      cards: [
+        { title: "KEY CONCEPT", body: "Multiple CPU cores on one chip. Each core is an independent execution unit capable of all basic processor operations." },
+        { title: "WHY IT MATTERS", body: "Gaming, AI, video editing and multitasking all demand parallel compute. Single-core CPUs hit physical speed limits around 2004." }
+      ],
+      qa: [
+        { q: "What is a multicore processor?", a: "A processor containing two or more independent cores on a single chip. Each core can execute its own instruction stream, so multiple tasks run truly in parallel — not just quickly switching between them." },
+        { q: "Where is the CPU in a PC?", a: "The CPU sits in a socket on the motherboard, usually under a heatsink/fan. In desktops it's the large square component in the center of the board. In laptops it's soldered directly onto the board." },
+        { q: "Why was single-core not enough?", a: "Increasing clock speed beyond ~4 GHz causes exponential heat and power issues. Multicore lets performance scale by adding more cores rather than pushing clock speeds to unsafe limits." },
+        { q: "How many cores do modern CPUs have?", a: "Consumer CPUs typically have 4–24 cores. Server CPUs (like AMD EPYC) can have 96–192 cores. Mobile chips often have 8 cores split between performance and efficiency clusters." }
+      ],
+      legend: [
+        { color: "#00f0ff", label: "Core unit" }, { color: "#ff6b35", label: "Data path" }, { color: "#7fff00", label: "Cache layer" }
+      ],
+      scene: "overview"
+    },
+    {
+      id: 1, nav: "02 Core", hudTitle: "THE CORE", hudSub: "Individual Processing Unit",
+      panelTitle: "The Processing Core",
+      panelLabel: "PAGE 02 — CORE",
+      desc: "Each core is a self-contained mini-processor with its own ALU, Control Unit, and registers. It executes the full fetch-decode-execute-writeback cycle independently.",
+      cards: [
+        { title: "COMPONENTS", body: "ALU (arithmetic/logic), Control Unit (instruction management), Registers (ultra-fast local storage), L1 Cache (private data/instruction cache)." },
+        { title: "INSTRUCTION CYCLE", body: "Fetch → Decode → Execute → Write Back. Each stage takes one or more clock cycles. Modern cores pipeline these stages for maximum throughput." }
+      ],
+      qa: [
+        { q: "What is a core?", a: "A core is one complete processing unit inside the CPU. It has everything needed to independently run a program: ALU for math, Control Unit for management, registers for instant storage, and private L1 cache." },
+        { q: "Where is the core inside the CPU chip?", a: "Cores are silicon die regions etched with billions of transistors. On a die photo you can see rectangular blocks — each is a core. They're surrounded by cache and connected by an interconnect ring or mesh." },
+        { q: "What does the ALU do?", a: "The Arithmetic Logic Unit performs integer math (add, subtract, multiply) and logical operations (AND, OR, NOT, compare). Every calculation your programs do ultimately runs through the ALU." },
+        { q: "What are registers?", a: "Registers are the fastest memory in your computer — 1 CPU cycle access, typically 64-bit wide. A CPU has ~16–32 general-purpose registers. They hold the operands and results of the current instruction being executed." }
+      ],
+      legend: [
+        { color: "#00f0ff", label: "ALU" }, { color: "#ff6b35", label: "Control Unit" }, { color: "#7fff00", label: "Registers" }, { color: "#ff00aa", label: "L1 Cache" }
+      ],
+      scene: "core"
+    },
+    {
+      id: 2, nav: "03 Instruction Cycle", hudTitle: "FETCH → DECODE → EXECUTE", hudSub: "The Instruction Pipeline",
+      panelTitle: "Instruction Cycle",
+      panelLabel: "PAGE 03 — PIPELINE",
+      desc: "The CPU continuously fetches instructions from memory, decodes their meaning, executes the operation, and writes the result back. Modern CPUs pipeline all 4 stages simultaneously.",
+      cards: [
+        { title: "4 STAGES", body: "Fetch: Get instruction from memory. Decode: Translate opcode. Execute: Run in ALU/FPU. Write Back: Save result to register or cache." },
+        { title: "PIPELINING BENEFIT", body: "Like an assembly line — while stage 3 executes instruction N, stage 2 decodes N+1, and stage 1 fetches N+2. Throughput: ~1 instruction per clock cycle." }
+      ],
+      qa: [
+        { q: "What is the fetch stage?", a: "The Program Counter (PC) register points to the next instruction's memory address. The CPU loads that instruction from L1 instruction cache (or RAM if not cached) into the Instruction Register." },
+        { q: "What happens during decode?", a: "The Control Unit reads the binary opcode bits and figures out what operation to perform, which registers to use, and what execution unit (ALU, FPU, load/store) handles it." },
+        { q: "What is pipelining?", a: "Breaking the instruction cycle into stages so different instructions can occupy different stages simultaneously. A 4-stage pipeline processes 4 instructions at once, roughly quadrupling throughput vs. sequential execution." },
+        { q: "What is a pipeline hazard?", a: "When an instruction depends on a result not yet produced by an earlier instruction in the pipeline. The CPU must 'stall' (wait) or use forwarding/out-of-order execution to resolve it without incorrect results." }
+      ],
+      legend: [
+        { color: "#00f0ff", label: "Fetch" }, { color: "#7fff00", label: "Decode" }, { color: "#ff6b35", label: "Execute" }, { color: "#ff00aa", label: "Write Back" }
+      ],
+      scene: "pipeline"
+    },
+    {
+      id: 3, nav: "04 Cache Hierarchy", hudTitle: "CACHE HIERARCHY", hudSub: "L1 → L2 → L3 → RAM",
+      panelTitle: "Cache Memory Hierarchy",
+      panelLabel: "PAGE 04 — CACHE",
+      desc: "Cache is ultra-fast SRAM that sits between the CPU and slow main memory. Arranged in levels L1→L2→L3, each level is larger but slightly slower, storing recently-used data.",
+      cards: [
+        { title: "L1 CACHE", body: "32–64 KB per core. ~4 cycle latency. Fastest. Split into instruction and data caches. Private to each core." },
+        { title: "L2 & L3", body: "L2: 256KB–1MB per core, ~12 cycles. L3: 8–96MB shared across all cores, ~40 cycles. Main RAM: ~100+ cycles — 25× slower than L1." }
+      ],
+      qa: [
+        { q: "Why do CPUs need cache?", a: "RAM operates at ~100 nanoseconds latency while the CPU runs at sub-nanosecond cycle times. Without cache, the CPU would stall waiting for data 99% of the time. Cache exploits 'locality' — data used once is often used again soon." },
+        { q: "What is the difference between L1, L2, and L3?", a: "L1 is private, tiny (~32KB), and blazing fast (~4 cycles). L2 is larger (~512KB), slightly slower (~12 cycles), and usually private. L3 is shared among all cores, multi-MB in size, ~40 cycles — the last stop before RAM." },
+        { q: "What is a cache hit vs cache miss?", a: "Cache hit: the requested data is found in cache — fast! Cache miss: data isn't in cache, must fetch from next level or RAM — slow. Modern CPUs achieve 95–99% hit rates for typical workloads due to prefetching." },
+        { q: "What is cache eviction?", a: "When cache is full and new data must be loaded, old data must be evicted. LRU (Least Recently Used) policy removes the data accessed longest ago. Evicted dirty data is written back to the next cache level." }
+      ],
+      legend: [
+        { color: "#ff00aa", label: "L1 Cache (private)" }, { color: "#7fff00", label: "L2 Cache" }, { color: "#ff6b35", label: "L3 Shared" }, { color: "#00f0ff", label: "RAM bus" }
+      ],
+      scene: "cache"
+    },
+    {
+      id: 4, nav: "05 Parallel Processing", hudTitle: "PARALLEL PROCESSING", hudSub: "Task & Data Parallelism",
+      panelTitle: "Parallel Processing",
+      panelLabel: "PAGE 05 — PARALLELISM",
+      desc: "Parallelism splits work across cores. Task parallelism assigns different jobs to different cores. Data parallelism applies the same operation to many data chunks simultaneously.",
+      cards: [
+        { title: "TASK PARALLELISM", body: "Core 0 handles audio, Core 1 renders graphics, Core 2 handles physics, Core 3 handles network — all simultaneously in a game." },
+        { title: "DATA PARALLELISM", body: "Matrix multiplication splits the matrix rows across cores. Video encoding splits frames across cores. Each core does the same work on its own chunk." }
+      ],
+      qa: [
+        { q: "What is parallel processing?", a: "Executing multiple computations at the same time using multiple cores, processors, or machines. Instead of doing Task A then B then C sequentially, a parallel system does A+B+C simultaneously." },
+        { q: "What is the difference between task and data parallelism?", a: "Task parallelism: different tasks run on different cores at the same time (e.g. video decode + network + UI). Data parallelism: the same task runs on different subsets of data on different cores (e.g. each core processes 1/4 of a video frame)." },
+        { q: "What is a thread?", a: "A thread is the smallest unit of execution the OS schedules on a core. One process can spawn many threads. On a 4-core CPU, 4 threads can run truly in parallel. More threads than cores means time-sharing." },
+        { q: "What is hyperthreading?", a: "Intel's name for Simultaneous Multithreading (SMT). Each physical core appears as 2 logical processors to the OS. When one thread stalls (e.g. waiting for cache), the core switches to the second thread — improving utilization by ~20–30%." }
+      ],
+      legend: [
+        { color: "#00f0ff", label: "Core 0 thread" }, { color: "#ff6b35", label: "Core 1 thread" }, { color: "#7fff00", label: "Core 2 thread" }, { color: "#ff00aa", label: "Core 3 thread" }
+      ],
+      scene: "parallel"
+    },
+    {
+      id: 5, nav: "06 Cache Coherence", hudTitle: "CACHE COHERENCE", hudSub: "MESI Protocol",
+      panelTitle: "Cache Coherence",
+      panelLabel: "PAGE 06 — COHERENCE",
+      desc: "When multiple cores cache the same memory location and one core modifies it, stale copies in other caches must be invalidated or updated. MESI protocol manages this automatically.",
+      cards: [
+        { title: "MESI STATES", body: "Modified (dirty, only copy), Exclusive (clean, only copy), Shared (clean, multiple copies), Invalid (stale — must refetch before use)." },
+        { title: "SNOOPING", body: "Each core's cache controller 'snoops' the shared bus/interconnect. When it detects a write to a line it holds, it transitions that line to Invalid state automatically." }
+      ],
+      qa: [
+        { q: "What is cache coherence?", a: "The guarantee that all cores see a consistent view of memory. If Core 0 writes value 42 to address X, any subsequent read of X by Core 1 must return 42, even if Core 1 had an old cached copy." },
+        { q: "What does MESI stand for?", a: "Modified, Exclusive, Shared, Invalid. These are the four states a cache line can be in. The protocol transitions lines between these states based on read/write operations from any core in the system." },
+        { q: "What happens when two cores write the same address?", a: "The cache coherence protocol serializes the writes. The first core writing marks the line Modified and broadcasts an invalidation. The second core's write request sees the line is Invalid/Modified elsewhere, acquires ownership, then writes." },
+        { q: "What is false sharing?", a: "A performance bug where two cores repeatedly write to different variables that happen to sit in the same cache line. Each write invalidates the other core's copy even though they're accessing different data, causing massive performance degradation." }
+      ],
+      legend: [
+        { color: "#00f0ff", label: "Modified (M)" }, { color: "#7fff00", label: "Exclusive (E)" }, { color: "#ff6b35", label: "Shared (S)" }, { color: "#ff4444", label: "Invalid (I)" }
+      ],
+      scene: "coherence"
+    },
+    {
+      id: 6, nav: "07 Interconnect", hudTitle: "INTERCONNECT NETWORK", hudSub: "Bus → Ring → Mesh",
+      panelTitle: "Interconnection Network",
+      panelLabel: "PAGE 07 — INTERCONNECT",
+      desc: "Cores, caches, and memory controllers must communicate. The interconnect carries data, coherence messages, and control signals. Design choices: bus, ring topology, or 2D mesh.",
+      cards: [
+        { title: "RING BUS", body: "Intel used a ring bus (Ivy Bridge–Skylake) connecting all cores, LLC slices, and memory controllers in a ring. Low latency for few cores, scales poorly past 8 cores." },
+        { title: "MESH NETWORK", body: "Intel Skylake-SP (server) introduced a 2D mesh. Each core connects to its neighbor directly. Better scalability and bandwidth for 10–28 core chips." }
+      ],
+      qa: [
+        { q: "Why do cores need an interconnect?", a: "Cores share L3 cache, main memory, and I/O. They also must send coherence messages (invalidations, updates). The interconnect is the highway for all this traffic." },
+        { q: "What is a ring bus?", a: "A circular pathway where data tokens travel around the ring. Each stop (core, cache slice, memory controller) can insert or extract data. Simple and low-latency for ≤8 cores, but the ring becomes a bottleneck with more cores." },
+        { q: "What is a mesh topology?", a: "Each node connects to its immediate neighbors (up/down/left/right) in a 2D grid. Data hops between nodes. Scales well to many cores, provides multiple paths, but adds latency for distant nodes." },
+        { q: "What is NUMA?", a: "Non-Uniform Memory Access. In multi-socket servers, each CPU socket has its own local RAM. Accessing local RAM is fast; accessing another socket's RAM crosses the interconnect — slower. NUMA-aware software pins threads to cores near their data." }
+      ],
+      legend: [
+        { color: "#00f0ff", label: "Core node" }, { color: "#ff6b35", label: "Data packet" }, { color: "#7fff00", label: "Cache slice" }, { color: "#ff00aa", label: "Memory ctrl" }
+      ],
+      scene: "interconnect"
+    },
+    {
+      id: 7, nav: "08 Amdahl's Law", hudTitle: "AMDAHL'S LAW", hudSub: "Limits of Parallelism",
+      panelTitle: "Performance & Amdahl's Law",
+      panelLabel: "PAGE 08 — PERFORMANCE",
+      desc: "Amdahl's Law quantifies the theoretical maximum speedup of a program parallelized on N cores. The serial (non-parallelizable) fraction dominates at scale.",
+      cards: [
+        { title: "FORMULA", body: "Speedup = 1 / (S + P/N) where S = serial fraction, P = parallel fraction (S+P=1), N = number of cores." },
+        { title: "EXAMPLE", body: "If 20% of code is serial: max speedup with ∞ cores = 5×. With 4 cores it's ~2.5×. The serial 20% becomes the bottleneck that caps performance no matter how many cores you add." }
+      ],
+      qa: [
+        { q: "What is Amdahl's Law?", a: "A formula by Gene Amdahl (1967) stating that the speedup of a parallelized program is limited by its serial (non-parallelizable) portion. Even with infinite cores, speedup = 1/S where S is the serial fraction." },
+        { q: "What limits parallel speedup in real programs?", a: "Serial code sections (I/O, initialization, locks), synchronization overhead, memory bandwidth limits, cache coherence traffic, and load imbalance (some cores finishing early and sitting idle)." },
+        { q: "What is Gustafson's Law?", a: "A counterpoint to Amdahl's: as problem size grows, the parallel portion usually grows faster than the serial portion. So with more cores, solve bigger problems — not just the same problem faster. Relevant for scientific simulation workloads." },
+        { q: "What is load balancing?", a: "Distributing work evenly so all cores finish at roughly the same time. Uneven distribution means fast cores idle while waiting for slow ones — wasting parallel resources. Dynamic scheduling (work stealing) adapts to variable task durations." }
+      ],
+      legend: [
+        { color: "#00f0ff", label: "Parallel work" }, { color: "#ff4444", label: "Serial bottleneck" }, { color: "#7fff00", label: "Idle time" }
+      ],
+      scene: "amdahl"
+    },
+    {
+      id: 8, nav: "09 Memory Interface", hudTitle: "MEMORY INTERFACE", hudSub: "CPU ↔ RAM Data Path",
+      panelTitle: "Main Memory Interface",
+      panelLabel: "PAGE 09 — MEMORY",
+      desc: "The memory controller inside the CPU manages all communication with DRAM. Modern CPUs have the memory controller integrated on-die, drastically reducing latency vs. older northbridge designs.",
+      cards: [
+        { title: "DDR5 CHANNELS", body: "Modern CPUs use dual or quad-channel DDR5 at 4800–7200 MT/s. Bandwidth: ~77–115 GB/s per channel pair. Critical for data-intensive workloads like video editing and ML." },
+        { title: "ON-DIE CONTROLLER", body: "Since Intel Core i7 (Nehalem, 2008), the memory controller moved from the northbridge chip onto the CPU die — cutting ~50ns of latency and improving bandwidth by removing the slow FSB." }
+      ],
+      qa: [
+        { q: "What is the memory controller?", a: "A digital circuit that manages the flow of data between the CPU and DRAM. It handles read/write requests, timing parameters (CAS latency, tRCD, tRP), refresh cycles, and error correction." },
+        { q: "What is dual-channel memory?", a: "Running two matched RAM sticks so the memory controller accesses both simultaneously, doubling the effective memory bus width from 64 to 128 bits. This roughly doubles memory bandwidth — critical for GPU-integrated processors and bandwidth-hungry workloads." },
+        { q: "What is memory latency vs bandwidth?", a: "Latency is the time to access one piece of data (~70–100ns for DDR5). Bandwidth is how much data flows per second (~77 GB/s per channel). Games care about latency; AI training cares about bandwidth." },
+        { q: "What is ECC memory?", a: "Error-Correcting Code memory adds extra bits to detect and correct single-bit errors caused by cosmic rays or electrical noise. Used in servers and workstations where data integrity is critical. Consumer platforms typically skip ECC for cost reasons." }
+      ],
+      legend: [
+        { color: "#00f0ff", label: "Read burst" }, { color: "#ff6b35", label: "Write burst" }, { color: "#7fff00", label: "Address bus" }, { color: "#ff00aa", label: "Data bus" }
+      ],
+      scene: "memory"
+    },
+    {
+      id: 9, nav: "10 Applications", hudTitle: "REAL-WORLD APPLICATIONS", hudSub: "Where Multicore Powers the World",
+      panelTitle: "Applications & Future",
+      panelLabel: "PAGE 10 — APPLICATIONS",
+      desc: "Multicore processors power everything from smartphones to supercomputers. AI inference, cloud workloads, gaming, and scientific simulation all depend on massively parallel compute.",
+      cards: [
+        { title: "AI / ML", body: "Training neural networks requires billions of parallel multiply-accumulate operations. CPUs handle AI orchestration; GPUs (thousands of tiny cores) run the tensor math." },
+        { title: "CLOUD COMPUTING", body: "A single AMD EPYC server CPU has up to 192 cores. Data centers virtualize these into thousands of cloud VMs, each getting a slice of cores, cache, and memory." }
+      ],
+      qa: [
+        { q: "How do smartphones use multicore?", a: "Mobile SoCs (like Apple A18, Snapdragon 8 Gen 3) use big.LITTLE clusters: 2–4 big performance cores for demanding tasks and 4–6 small efficiency cores for background work, saving battery while staying fast." },
+        { q: "How does gaming use multicore?", a: "Modern game engines (Unreal Engine 5, etc.) use task-graph systems to spread physics, AI, audio, rendering prep, and streaming across all available cores. Games fully utilizing 8+ cores now see substantial frame rate improvements." },
+        { q: "What is a GPU and how does it relate to CPU multicore?", a: "A GPU is an extreme multicore processor: 10,000+ tiny, simple cores optimized for data-parallel math (graphics pixels, AI tensors). CPUs have fewer but much more capable cores for general-purpose sequential/branchy code." },
+        { q: "What is the future of multicore?", a: "Chiplet designs (AMD Ryzen, Intel Meteor Lake) stack multiple dies for more cores. 3D stacking (SRAM on top of compute) cuts cache latency. Heterogeneous SoCs mix CPU, GPU, NPU, and DSP cores on one die for specialized workloads." }
+      ],
+      legend: [
+        { color: "#00f0ff", label: "CPU cores" }, { color: "#ff6b35", label: "GPU cores" }, { color: "#7fff00", label: "Data flow" }, { color: "#ff00aa", label: "AI tensor ops" }
+      ],
+      scene: "applications"
+    }
+  ];
+
+  // ============================================================
+  // QUIZ DATA (per page)
+  // ============================================================
+  const QUIZZES = [
+    { q: "What is a multicore processor?", opts: ["A processor with multiple cores on one chip","A processor with one fast core","A graphics card","A type of RAM"], ans: 0 },
+    { q: "What does the ALU do?", opts: ["Manages memory","Performs arithmetic and logic operations","Controls the clock speed","Stores instructions"], ans: 1 },
+    { q: "What is pipelining?", opts: ["Running one instruction at a time","Splitting instruction execution into overlapping stages","A type of cache","A bus topology"], ans: 1 },
+    { q: "What is L1 Cache?", opts: ["Shared cache for all cores","Slowest cache level","Smallest, fastest cache private to each core","External memory module"], ans: 2 },
+    { q: "What is data parallelism?", opts: ["Different tasks on different cores","Same operation on different data chunks simultaneously","Sequential processing","Single-threaded execution"], ans: 1 },
+    { q: "What does MESI stand for?", opts: ["Memory, Execution, Storage, Input","Modified, Exclusive, Shared, Invalid","Multi, Enhanced, Serial, Integrated","Main, Extended, Sub, Internal"], ans: 1 },
+    { q: "What is a mesh interconnect?", opts: ["A circular bus","A 2D grid where each node connects to neighbors","A single shared wire","A wireless protocol"], ans: 1 },
+    { q: "What limits parallel speedup according to Amdahl's Law?", opts: ["Number of cores","Clock speed","The serial (non-parallelizable) fraction of code","Cache size"], ans: 2 },
+    { q: "What is dual-channel memory?", opts: ["Two types of RAM","Accessing two RAM sticks simultaneously for double bandwidth","A backup memory system","Virtual memory"], ans: 1 },
+    { q: "What is a GPU?", opts: ["A general purpose CPU","An extreme multicore processor with thousands of tiny cores","A memory controller","A power supply unit"], ans: 1 }
+  ];
+
+  // ============================================================
+  // STATE
+  // ============================================================
+  function applyUserData(mesh, label, info) {
+    mesh.userData = {
+      label: label,
+      info: info
+    };
+  }
+
+  let currentPage = 0;
+  let scene, camera, renderer, animId;
+  let isDragging = false, lastX = 0, lastY = 0;
+  let rotX = 0.3, rotY = 0;
+  let zoom = 5;
+  let animSpeed = 1;
+  let isWorkingMode = true;
+  let isSingleCore = false;
+  let stepMode = false, currentStep = 0;
+  let highlightedMesh = null;
+  let clickInfoEl = null;
+  let perfInterval = null;
+  let audioCtx = null;
+  const raycaster = new THREE.Raycaster();
+  const mouse = new THREE.Vector2();
+  const pipelineBoxes = [];
+
+  // ============================================================
+  // SPEED CONTROL
+  // ============================================================
+  document.getElementById('speed-slider').addEventListener('input', function() {
+    const v = parseInt(this.value);
+    animSpeed = [0.2, 0.5, 1, 1.8, 3][v - 1];
+  });
+
+  // ============================================================
+  // MODE SWITCH
+  // ============================================================
+  function setMode(mode) {
+    isWorkingMode = mode === 'working';
+    document.getElementById('btn-structure').classList.toggle('active', !isWorkingMode);
+    document.getElementById('btn-working').classList.toggle('active', isWorkingMode);
+  }
+
+  // ============================================================
+  // CORE TOGGLE
+  // ============================================================
+  function setCoreMode(mode) {
+    isSingleCore = mode === 'single';
+    document.getElementById('btn-single').classList.toggle('active', isSingleCore);
+    document.getElementById('btn-multi').classList.toggle('active', !isSingleCore);
+    // Rebuild current scene
+    clearScene();
+    SCENE_BUILDERS[currentPage]();
+  }
+
+  // ============================================================
+  // STEP-BY-STEP (Pipeline page)
+  // ============================================================
+  function nextStep() {
+    if (currentPage !== 2) return;
+    stepMode = true;
+    currentStep = (currentStep + 1) % 5; // 0=reset, 1=fetch,2=decode,3=exec,4=wb
+    document.getElementById('step-label').textContent =
+      currentStep === 0 ? 'All Stages' : 'Stage ' + currentStep + '/4';
+    // highlight the corresponding box
+    const stageNames = ['All','FETCH','DECODE','EXECUTE','WRITE BACK'];
+    if (pipelineBoxes.length === 4) {
+      pipelineBoxes.forEach((b, i) => {
+        if (currentStep === 0) {
+          b.material.emissiveIntensity = 0.3;
+          b.scale.set(1, 1, 1);
+        } else {
+          b.material.emissiveIntensity = (i === currentStep - 1) ? 0.8 : 0.1;
+          b.scale.set(1, (i === currentStep - 1) ? 1.3 : 0.8, 1);
+        }
+      });
+    }
+    playSound('tick');
+  }
+
+  // ============================================================
+  // SOUND EFFECTS (Web Audio API)
+  // ============================================================
+  function initAudio() {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+  }
+
+  function playSound(type) {
+    try {
+      initAudio();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      if (type === 'whoosh') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(200, audioCtx.currentTime + 0.15);
+        gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.15);
+      } else if (type === 'tick') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1200, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.08);
+      } else if (type === 'click') {
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.06);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.06);
+      }
+    } catch(e) {}
+  }
+
+  // ============================================================
+  // PERFORMANCE COUNTERS
+  // ============================================================
+  function startPerfCounters() {
+    if (perfInterval) clearInterval(perfInterval);
+    let tasks = 0;
+    perfInterval = setInterval(() => {
+      if (!isWorkingMode) return;
+      const speed = animSpeed;
+      tasks += Math.floor(20 * speed + Math.random() * 30 * speed);
+      const cpu = Math.min(99, Math.floor(45 + Math.random() * 40 * speed));
+      document.getElementById('perf-tasks').textContent = tasks;
+      document.getElementById('perf-cpu').textContent = cpu + '%';
+      document.getElementById('perf-bar-fill').style.width = cpu + '%';
+    }, 500);
+  }
+
+  // ============================================================
+  // TOOLTIP (hover)
+  // ============================================================
+  function onMouseMove(e) {
+    const canvas = document.getElementById('c');
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+    if (!scene || !camera) return;
+    raycaster.setFromCamera(mouse, camera);
+    const intersects = raycaster.intersectObjects(scene.children, true);
+    const tooltip = document.getElementById('tooltip');
+
+    let found = false;
+    for (const hit of intersects) {
+      if (hit.object.userData && hit.object.userData.label) {
+        tooltip.style.display = 'block';
+        tooltip.style.left = (e.clientX + 16) + 'px';
+        tooltip.style.top = (e.clientY - 10) + 'px';
+        tooltip.querySelector('.tip-label').textContent = hit.object.userData.label;
+        tooltip.querySelector('.tip-body').textContent = hit.object.userData.info || '';
+        found = true;
+        break;
+      }
+    }
+    if (!found) tooltip.style.display = 'none';
+  }
+
+  // ============================================================
+  // CLICK INTERACTION (raycaster)
+  // ============================================================
+  function onCanvasClick(e) {
+    if (isDragging) return;
+    const canvas = document.getElementById('c');
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+    if (!scene || !camera) return;
+    raycaster.setFromCamera(mouse, camera);
+    const intersects = raycaster.intersectObjects(scene.children, true);
+
+    // Reset previous highlight
+    if (highlightedMesh) {
+      highlightedMesh.material.emissiveIntensity = highlightedMesh.userData._origEmissive || 0.3;
+      highlightedMesh = null;
+    }
+    if (clickInfoEl) { clickInfoEl.remove(); clickInfoEl = null; }
+
+    for (const hit of intersects) {
+      if (hit.object.userData && hit.object.userData.label) {
+        playSound('click');
+        // Highlight
+        hit.object.userData._origEmissive = hit.object.material.emissiveIntensity;
+        hit.object.material.emissiveIntensity = 1.0;
+        highlightedMesh = hit.object;
+        // Show click info popup
+        const wrap = document.getElementById('canvas-wrap');
+        const info = document.createElement('div');
+        info.className = 'click-info';
+        info.innerHTML = '<b>' + hit.object.userData.label + '</b><br>' + (hit.object.userData.info || '');
+        info.style.left = (e.clientX - wrap.getBoundingClientRect().left) + 'px';
+        info.style.top = (e.clientY - wrap.getBoundingClientRect().top - 60) + 'px';
+        wrap.appendChild(info);
+        clickInfoEl = info;
+        
+        // NEW: Voice narration
+        speak(hit.object.userData.label + ". " + (hit.object.userData.info || ""));
+
+        setTimeout(() => { if (clickInfoEl === info) { info.remove(); clickInfoEl = null; } }, 3000);
+        break;
+      }
+    }
+  }
+
+  // ============================================================
+  // QUIZ SYSTEM
+  // ============================================================
+  let quizAnswered = false;
+  function openQuiz() {
+    const q = QUIZZES[currentPage];
+    document.getElementById('quiz-question').textContent = q.q;
+    const optsEl = document.getElementById('quiz-options');
+    optsEl.innerHTML = '';
+    quizAnswered = false;
+    document.getElementById('quiz-result').textContent = '';
+    q.opts.forEach((opt, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'quiz-option';
+      btn.textContent = String.fromCharCode(65 + i) + '. ' + opt;
+      btn.onclick = () => checkAnswer(i, q.ans, btn);
+      optsEl.appendChild(btn);
+    });
+    document.getElementById('quiz-modal').classList.add('show');
+  }
+
+  function checkAnswer(selected, correct, btn) {
+    if (quizAnswered) return;
+    quizAnswered = true;
+    const btns = document.querySelectorAll('.quiz-option');
+    btns.forEach((b, i) => {
+      if (i === correct) b.classList.add('correct');
+      else if (i === selected) b.classList.add('wrong');
+    });
+    const result = document.getElementById('quiz-result');
+    if (selected === correct) {
+      result.textContent = '✅ Correct! Great job!';
+      result.style.color = '#00ff66';
+      playSound('tick');
+    } else {
+      result.textContent = '❌ Incorrect. The answer is: ' + String.fromCharCode(65 + correct);
+      result.style.color = '#ff4444';
+    }
+  }
+
+  function closeQuiz() {
+    document.getElementById('quiz-modal').classList.remove('show');
+  }
+
+  // ============================================================
+  // BUILD NAV
+  // ============================================================
+  function buildNav() {
+    const container = document.getElementById('nav-pages');
+    PAGES.forEach((p, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'nav-btn' + (i === 0 ? ' active' : '');
+      btn.textContent = p.nav;
+      btn.onclick = () => goTo(i);
+      btn.id = 'navbtn-' + i;
+      container.appendChild(btn);
+    });
+  }
+
+  // ============================================================
+  // PANEL RENDER
+  // ============================================================
+  function renderPanel(p) {
+    document.getElementById('panel-page-label').textContent = p.panelLabel;
+    document.getElementById('panel-title').textContent = p.panelTitle;
+    document.getElementById('panel-desc').textContent = p.desc;
+
+    const cards = document.getElementById('info-cards');
+    cards.innerHTML = p.cards.map(c => `
+      <div class="info-card">
+        <div class="info-card-title">${c.title}</div>
+        ${c.body}
+      </div>
+    `).join('');
+
+    const qlist = document.getElementById('qa-list');
+    qlist.innerHTML = p.qa.map((item, i) => `
+      <div class="qa-item" id="qa-${i}">
+        <div class="qa-q" onclick="toggleQA(${i})">
+          ${item.q}
+          <span class="qa-arrow">▾</span>
+        </div>
+        <div class="qa-a">${item.a}</div>
+      </div>
+    `).join('');
+
+    const legend = document.getElementById('legend');
+    legend.innerHTML = p.legend.map(l => `
+      <div class="leg-row">
+        <div class="leg-dot" style="background:${l.color};box-shadow:0 0 6px ${l.color}"></div>
+        <span style="color:${l.color}">${l.label}</span>
+      </div>
+    `).join('');
+
+    document.getElementById('hud-title').textContent = p.hudTitle;
+    document.getElementById('hud-sub').textContent = p.hudSub;
+    document.getElementById('nav-counter').textContent =
+      String(p.id + 1).padStart(2,'0') + '/10';
+
+    document.querySelectorAll('.nav-btn').forEach((b, i) => {
+      b.classList.toggle('active', i === p.id);
+    });
+
+    document.getElementById('btn-prev').disabled = p.id === 0;
+    document.getElementById('btn-next').disabled = p.id === 9;
+  }
+
+  function toggleQA(i) {
+    const item = document.getElementById('qa-' + i);
+    item.classList.toggle('open');
+  }
+
+  // ============================================================
+  // THREE.JS ENGINE
+  // ============================================================
+  function initThree() {
+    const canvas = document.getElementById('c');
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setClearColor(0x020810, 1);
+
+    camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1000);
+    camera.position.set(0, 0, zoom);
+
+    window.addEventListener('resize', onResize);
+
+    canvas.addEventListener('mousedown', e => { isDragging=true; lastX=e.clientX; lastY=e.clientY; });
+    window.addEventListener('mouseup', () => isDragging=false);
+    window.addEventListener('mousemove', e => {
+      if (!isDragging) return;
+      rotY += (e.clientX - lastX) * 0.01;
+      rotX += (e.clientY - lastY) * 0.01;
+      lastX=e.clientX; lastY=e.clientY;
+    });
+    canvas.addEventListener('wheel', e => {
+      zoom = Math.max(2, Math.min(12, zoom + e.deltaY * 0.005));
+    });
+    canvas.addEventListener('touchstart', e => { isDragging=true; lastX=e.touches[0].clientX; lastY=e.touches[0].clientY; });
+    canvas.addEventListener('touchend', () => isDragging=false);
+    canvas.addEventListener('touchmove', e => {
+      if (!isDragging) return;
+      rotY += (e.touches[0].clientX - lastX) * 0.01;
+      rotX += (e.touches[0].clientY - lastY) * 0.01;
+      lastX=e.touches[0].clientX; lastY=e.touches[0].clientY;
+    });
+
+    // Tooltip hover
+    canvas.addEventListener('mousemove', onMouseMove);
+    // Click interaction (detect drag vs click)
+    let clickStart = 0;
+    canvas.addEventListener('mousedown', () => { clickStart = Date.now(); });
+    canvas.addEventListener('mouseup', e => {
+      if (Date.now() - clickStart < 250) onCanvasClick(e);
+    });
+
+    onResize();
+  }
+
+  function onResize() {
+    const wrap = document.getElementById('canvas-wrap');
+    renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+    camera.aspect = wrap.clientWidth / wrap.clientHeight;
+    camera.updateProjectionMatrix();
+  }
+
+  function clearScene() {
+    if (animId) cancelAnimationFrame(animId);
+    if (scene) {
+      while (scene.children.length) scene.remove(scene.children[0]);
+    }
+  }
+
+  // ============================================================
+  // SCENE BUILDERS
+  // ============================================================
+  function mkMat(color, emissive, wire=false) {
+    return new THREE.MeshPhongMaterial({
+      color: new THREE.Color(color),
+      emissive: new THREE.Color(emissive || color),
+      emissiveIntensity: 0.3,
+      wireframe: wire,
+      transparent: true, opacity: 0.9,
+      shininess: 80
+    });
+  }
+  function mkLine(points, color) {
+    const geo = new THREE.BufferGeometry().setFromPoints(points.map(p => new THREE.Vector3(...p)));
+    return new THREE.Line(geo, new THREE.LineBasicMaterial({ color: new THREE.Color(color), linewidth: 2 }));
+  }
+  function addLight(sc) {
+    sc.add(new THREE.AmbientLight(0x112233, 0.8));
+    const dl = new THREE.DirectionalLight(0x00f0ff, 1.2);
+    dl.position.set(5, 8, 5);
+    sc.add(dl);
+    const dl2 = new THREE.DirectionalLight(0xff6b35, 0.6);
+    dl2.position.set(-5, -3, 3);
+    sc.add(dl2);
+  }
+
+  // Utility: particle trail
+  function makeParticles(sc, count, color, range) {
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      pos[i*3] = (Math.random()-0.5)*range;
+      pos[i*3+1] = (Math.random()-0.5)*range;
+      pos[i*3+2] = (Math.random()-0.5)*range;
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({ color: new THREE.Color(color), size: 0.04, transparent: true, opacity: 0.5 });
+    const pts = new THREE.Points(geo, mat);
+    sc.add(pts);
+    return pts;
+  }
+
+  // ---- SCENE 0: Overview ----
+  function buildOverview() {
+    scene = new THREE.Scene();
+    addLight(scene);
+    zoom = 7;
+    const cores = [];
+    const colors = ['#00f0ff','#ff6b35','#7fff00','#ff00aa'];
+    const totalCores = getCoreCount();
+    for (let i = 0; i < totalCores; i++) {
+      const angle = (i / totalCores) * Math.PI * 2;
+      const radius = totalCores > 8 ? 2.5 : 1.8;
+      const x = Math.cos(angle) * radius, z = Math.sin(angle) * radius;
+      const cSize = totalCores > 8 ? 0.6 : 1.2;
+      const geo = new THREE.BoxGeometry(cSize, 0.25, cSize);
+      const mesh = new THREE.Mesh(geo, mkMat(colors[i % 4]));
+      mesh.position.set(x, 0, z);
+      scene.add(mesh);
+      // wire overlay
+      const wm = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: colors[i % 4], wireframe: true, opacity: 0.3, transparent: true }));
+      wm.position.copy(mesh.position);
+      scene.add(wm);
+      cores.push(mesh);
+      // label-line
+      scene.add(mkLine([[0,0,0],[x,0,z]], colors[i % 4]));
+    }
+    // Center chip
+    const cg = new THREE.CylinderGeometry(0.5, 0.5, 0.1, 32);
+    const center = new THREE.Mesh(cg, mkMat('#ffffff', '#88ffff'));
+    scene.add(center);
+    // Orbiting data packets
+    const packets = [];
+    for (let i = 0; i < 12; i++) {
+      const s = new THREE.Mesh(new THREE.SphereGeometry(0.06), new THREE.MeshPhongMaterial({ color: new THREE.Color(colors[i%4]), emissive: new THREE.Color(colors[i%4]), emissiveIntensity: 1 }));
+      scene.add(s);
+      packets.push({ mesh: s, phase: (i/12)*Math.PI*2, r: 1.8 + (i%3)*0.4, speed: 0.5+Math.random()*0.5 });
+    }
+    makeParticles(scene, 200, '#00f0ff', 10);
+
+    let t = 0;
+    function animate() {
+      animId = requestAnimationFrame(animate);
+
+      // Stop animation in Structure Mode
+      if (!isWorkingMode) {
+        scene.rotation.y = rotY;
+        scene.rotation.x = rotX;
+        camera.position.z = zoom;
+        renderer.render(scene, camera);
+        return;
+      }
+
+      // Speed-controlled animation
+      t += 0.016 * animSpeed;
+
+      // Camera + rotation
+      scene.rotation.y = rotY;
+      scene.rotation.x = rotX;
+      camera.position.z = zoom;
+
+      // pulse cores
+      cores.forEach((c, i) => { c.scale.y = 1 + Math.sin(t*2 + i) * 0.1; });
+      // orbit packets
+      packets.forEach(p => {
+        const a = p.phase + t * p.speed;
+        p.mesh.position.set(Math.cos(a)*p.r, Math.sin(t+p.phase)*0.3, Math.sin(a)*p.r);
+      });
+
+      // Run object animations if any
+      scene.children.forEach(obj => {
+        if (obj.userData && obj.userData.animate) {
+          obj.userData.animate(t);
+        }
+      });
+      
+      // Update Heat
+      updateHeat(cores);
+
+      renderer.render(scene, camera);
+    }
+    animate();
+  }
+
+  // ---- SCENE 1: Core Detail ----
+  function buildCore() {
+    scene = new THREE.Scene();
+    addLight(scene);
+    zoom = 5;
+    // 🔵 ALU
+    const alu = new THREE.Mesh(
+      new THREE.BoxGeometry(0.8, 0.8, 0.8),
+      mkMat('#00f0ff')
+    );
+    alu.position.set(0, 0, 0);
+    applyUserData(alu, "ALU", "Performs arithmetic operations");
+    scene.add(alu);
+    // 🟠 CU
+    const cu = new THREE.Mesh(
+      new THREE.BoxGeometry(0.8, 0.8, 0.8),
+      mkMat('#ff6b35')
+    );
+    cu.position.set(1.5, 0, 0);
+    applyUserData(cu, "Control Unit", "Controls instruction execution");
+    scene.add(cu);
+    // 🟢 Registers
+    const totalRegs = getCoreCount();
+    for (let i = 0; i < totalRegs; i++) {
+        const rSize = totalRegs > 8 ? 0.15 : 0.4;
+        const spacing = totalRegs > 8 ? 0.2 : 0.4;
+        const r = new THREE.Mesh(new THREE.BoxGeometry(rSize, 0.2, rSize), mkMat('#7fff00'));
+        r.position.set(- (totalRegs * spacing / 2) + spacing / 2 + i * spacing, 1.2, 0);
+        scene.add(r);
+    }
+    // 🟣 L1 Cache
+    const l1 = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 0.4, 1),
+      mkMat('#ff00aa')
+    );
+    l1.position.set(0, -1.2, 0);
+    applyUserData(l1, "L1 Cache", "Fast memory inside core");
+    scene.add(l1);
+    // Connections
+    scene.add(mkLine([[-1.2,0,0],[1.2,0,0]], '#ffffff'));
+    scene.add(mkLine([[0,0,0],[0,1.2,0]], '#7fff00'));
+    scene.add(mkLine([[0,0,0],[0,-1.2,0]], '#ff00aa'));
+    // Data flow dots
+    const dots = [];
+    for (let i = 0; i < 8; i++) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(0.07), new THREE.MeshPhongMaterial({ color: 0x00f0ff, emissive: 0x00f0ff, emissiveIntensity: 1 }));
+      scene.add(d); dots.push({ mesh: d, t: i/8 });
+    }
+    makeParticles(scene, 100, '#00f0ff', 8);
+    let t = 0;
+    function animate() {
+      animId = requestAnimationFrame(animate);
+
+      // 🔴 MODE CONTROL
+      if (!isWorkingMode) {
+        scene.rotation.y = rotY;
+        scene.rotation.x = rotX;
+        camera.position.z = zoom;
+        renderer.render(scene, camera);
+        return;
+      }
+
+      // 🔵 SPEED CONTROL
+      t += 0.016 * animSpeed;
+
+      // 🎥 Camera
+      scene.rotation.y = rotY;
+      scene.rotation.x = rotX;
+      camera.position.z = zoom;
+
+      // ✅ CUSTOM ANIMATION HERE
+      alu.material.emissiveIntensity = 0.3 + Math.sin(t*3)*0.2;
+      cu.material.emissiveIntensity = 0.3 + Math.cos(t*3)*0.2;
+      // data flow ALU→CU
+      dots.forEach((d, i) => {
+        const progress = (t * 0.3 + d.t) % 1;
+        d.mesh.position.x = -1.2 + progress * 2.4;
+        d.mesh.position.y = Math.sin(progress * Math.PI) * 0.3;
+      });
+
+      renderer.render(scene, camera);
+    }
+    animate();
+  }
+
+  // ---- SCENE 2: Pipeline ----
+  function buildPipeline() {
+    scene = new THREE.Scene();
+    addLight(scene);
+    zoom = 6;
+    const stages = ['FETCH','DECODE','EXECUTE','WRITE\nBACK'];
+    const cols = ['#00f0ff','#7fff00','#ff6b35','#ff00aa'];
+    const boxes = [];
+    const totalCores = getCoreCount();
+    const spacing = 6 / totalCores;
+    const bSize = Math.min(1.1, spacing * 0.8);
+    for (let i = 0; i < totalCores; i++) {
+      const geo = new THREE.BoxGeometry(bSize, bSize*0.7, bSize*0.7);
+      const m = new THREE.Mesh(geo, mkMat(cols[i % 4]));
+      m.position.set(-3 + spacing/2 + i * spacing, 0, 0);
+      scene.add(m);
+      boxes.push(m);
+      // arrow between stages
+      if (i < totalCores - 1) {
+        scene.add(mkLine([[-3 + spacing/2 + i * spacing + bSize/2, 0, 0], [-3 + spacing/2 + (i+1) * spacing - bSize/2, 0, 0]], cols[i % 4]));
+      }
+    }
+    // Multiple instruction rows
+    const instrColors = ['#00f0ff','#ffff00','#ff6b35','#aa00ff'];
+    const instrDots = [];
+    for (let row = 0; row < 4; row++) {
+      const dots = [];
+      for (let s = 0; s < 4; s++) {
+        const d = new THREE.Mesh(new THREE.SphereGeometry(0.1), new THREE.MeshPhongMaterial({ color: new THREE.Color(instrColors[row]), emissive: new THREE.Color(instrColors[row]), emissiveIntensity: 1 }));
+        scene.add(d);
+        dots.push({ mesh: d, stageOffset: -row * 0.25 });
+      }
+      instrDots.push(dots);
+    }
+    makeParticles(scene, 80, '#00f0ff', 8);
+    let t = 0;
+    function animate() {
+      animId = requestAnimationFrame(animate);
+
+      // 🔴 MODE CONTROL
+      if (!isWorkingMode) {
+        scene.rotation.y = rotY;
+        scene.rotation.x = rotX;
+        camera.position.z = zoom;
+        renderer.render(scene, camera);
+        return;
+      }
+
+      // 🔵 SPEED CONTROL
+      t += 0.016 * animSpeed;
+
+      // 🎥 Camera
+      scene.rotation.y = rotY;
+      scene.rotation.x = rotX;
+      camera.position.z = zoom;
+
+      // ✅ CUSTOM ANIMATION HERE
+      boxes.forEach((b, i) => b.scale.y = 1 + Math.sin(t*2 + i*0.5)*0.07);
+      instrDots.forEach((dots, row) => {
+        dots.forEach((d, s) => {
+          const progress = ((t * 0.3 + d.stageOffset + s * 0.25) % 1 + 1) % 1;
+          d.mesh.position.x = -2.8 + progress * 6;
+          d.mesh.position.y = -1.5 + row * 0.8;
+          d.mesh.visible = progress > 0.05 && progress < 0.95;
+        });
+      });
+
+      renderer.render(scene, camera);
+    }
+    animate();
+  }
+
+  // ---- SCENE 3: Cache Hierarchy ----
+  function buildCache() {
+    scene = new THREE.Scene();
+    addLight(scene);
+    zoom = 6;
+    // Core on top
+    const core = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.5, 1.2), mkMat('#ffffff', '#88ffff'));
+    core.position.set(0, 2.5, 0);
+    scene.add(core);
+    // L1
+    const l1 = new THREE.Mesh(new THREE.BoxGeometry(2, 0.4, 1.5), mkMat('#ff00aa'));
+    l1.position.set(0, 1.3, 0);
+    scene.add(l1);
+    // L2
+    const l2 = new THREE.Mesh(new THREE.BoxGeometry(3, 0.4, 2), mkMat('#7fff00'));
+    l2.position.set(0, 0.3, 0);
+    scene.add(l2);
+    // L3
+    const l3 = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.4, 2.5), mkMat('#ff6b35'));
+    l3.position.set(0, -0.8, 0);
+    scene.add(l3);
+    // RAM
+    const ram = new THREE.Mesh(new THREE.BoxGeometry(6, 0.5, 3), mkMat('#00f0ff', '#0088aa'));
+    ram.position.set(0, -2, 0);
+    scene.add(ram);
+    // vertical lines
+    [[0,2.5,0],[0,1.3,0],[0,0.3,0],[0,-0.8,0],[0,-2,0]].reduce((a,b) => {
+      if (a) scene.add(mkLine([a, b], '#ffffff'));
+      return b;
+    });
+    // Data packets moving down/up
+    const packs = [];
+    for (let i = 0; i < 6; i++) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(0.08), new THREE.MeshPhongMaterial({ color: 0x00f0ff, emissive: 0x00f0ff, emissiveIntensity: 1 }));
+      scene.add(d);
+      packs.push({ mesh: d, t: i/6, dir: i%2===0 ? 1 : -1 });
+    }
+    makeParticles(scene, 100, '#00f0ff', 10);
+    let t = 0;
+    function animate() {
+      animId = requestAnimationFrame(animate);
+
+      // 🔴 MODE CONTROL
+      if (!isWorkingMode) {
+        scene.rotation.y = rotY;
+        scene.rotation.x = rotX;
+        camera.position.z = zoom;
+        renderer.render(scene, camera);
+        return;
+      }
+
+      // 🔵 SPEED CONTROL
+      t += 0.016 * animSpeed;
+
+      // 🎥 Camera
+      scene.rotation.y = rotY;
+      scene.rotation.x = rotX;
+      camera.position.z = zoom;
+
+      // ✅ CUSTOM ANIMATION HERE
+      [l1,l2,l3].forEach((c, i) => c.material.emissiveIntensity = 0.2 + Math.sin(t*1.5+i)*0.15);
+      packs.forEach(p => {
+        const progress = (t * 0.3 + p.t) % 1;
+        p.mesh.position.y = 2.5 - progress * 4.5;
+        p.mesh.position.x = Math.sin(progress * Math.PI * 10) * 0.15 * p.dir;
+      });
+
+      renderer.render(scene, camera);
+    }
+    animate();
+  }
+
+  // ---- SCENE 4: Parallel Processing ----
+  function buildParallel() {
+    scene = new THREE.Scene();
+    addLight(scene);
+    zoom = 7;
+    const colors = ['#00f0ff','#ff6b35','#7fff00','#ff00aa'];
+    const cores = [];
+    const totalCores = getCoreCount();
+    const cWidth = 6 / totalCores;
+    const boxGeo = new THREE.BoxGeometry(cWidth*0.8, 1.2, 0.3);
+    for (let i = 0; i < totalCores; i++) {
+      const c = new THREE.Mesh(boxGeo, mkMat(colors[i % 4]));
+      const x = -3 + cWidth/2 + i * cWidth;
+      c.position.set(x, 1, 0);
+      scene.add(c);
+      cores.push(c);
+      // task bars filling up
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(cWidth*0.2, 0, 0.2), mkMat(colors[i % 4]));
+      bar.position.set(x, 1, 0.2);
+      scene.add(bar);
+    }
+    // Shared task pool at bottom
+    const pool = new THREE.Mesh(new THREE.BoxGeometry(6, 0.4, 1), mkMat('#ffffff','#aaaaff'));
+    pool.position.set(0, -1.5, 0);
+    scene.add(pool);
+    for (let i = 0; i < 8; i++) {
+      const task = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.5), mkMat(colors[i%4]));
+      task.position.set(-3 + i * 0.85, -1.5, 0);
+      scene.add(task);
+    }
+    // dispatch lines
+    for (let i = 0; i < totalCores; i++) {
+      const x = -3 + cWidth/2 + i * cWidth;
+      scene.add(mkLine([[x,-1.5,0],[x,1,0]], colors[i % 4]));
+    }
+    const packets = [];
+    for (let i = 0; i < 16; i++) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(0.07), new THREE.MeshPhongMaterial({ color: new THREE.Color(colors[i%4]), emissive: new THREE.Color(colors[i%4]), emissiveIntensity: 1 }));
+      scene.add(d);
+      packets.push({ mesh: d, t: i/16, core: i%4 });
+    }
+    makeParticles(scene, 120, '#00f0ff', 10);
+    let t = 0;
+    function animate() {
+      animId = requestAnimationFrame(animate);
+
+      // 🔴 MODE CONTROL
+      if (!isWorkingMode) {
+        scene.rotation.y = rotY;
+        scene.rotation.x = rotX;
+        camera.position.z = zoom;
+        renderer.render(scene, camera);
+        return;
+      }
+
+      // 🔵 SPEED CONTROL
+      t += 0.016 * animSpeed;
+
+      // 🎥 Camera
+      scene.rotation.y = rotY;
+      scene.rotation.x = rotX;
+      camera.position.z = zoom;
+
+      // ✅ CUSTOM ANIMATION HERE
+      cores.forEach((c, i) => c.scale.y = 1 + Math.sin(t*3 + i*0.8)*0.08);
+      packets.forEach(p => {
+        const progress = (t * 0.4 + p.t) % 1;
+        const x = -2.25 + p.core * 1.5;
+        p.mesh.position.x = x;
+        p.mesh.position.y = -1.5 + progress * 2.5;
+      });
+      
+      // Update Heat
+      updateHeat(cores);
+
+      // Run object animations if any
+      scene.children.forEach(obj => {
+        if (obj.userData && obj.userData.animate) {
+          obj.userData.animate(t);
+        }
+      });
+
+      renderer.render(scene, camera);
+    }
+    animate();
+  }
+
+  // ---- SCENE 5: Cache Coherence ----
+  function buildCoherence() {
+    scene = new THREE.Scene();
+    addLight(scene);
+    zoom = 7;
+    const stateColors = { M:'#00f0ff', E:'#7fff00', S:'#ff6b35', I:'#ff4444' };
+    const states = ['M','E','S','I'];
+    const coreObjs = [];
+    const totalCores = getCoreCount();
+    for (let i = 0; i < totalCores; i++) {
+      const angle = (i/totalCores)*Math.PI*2;
+      const x = Math.cos(angle)*2.5, z = Math.sin(angle)*2.5;
+      const cSize = totalCores > 8 ? 0.4 : 1;
+      const c = new THREE.Mesh(new THREE.BoxGeometry(cSize,cSize,0.25), mkMat(stateColors[states[i % 4]]));
+      c.position.set(x, 0, z);
+      scene.add(c);
+      coreObjs.push({ mesh: c, state: i, x, z });
+      scene.add(mkLine([[0,0,0],[x,0,z]], stateColors[states[i % 4]]));
+    }
+    // Snooping ring
+    const ringPts = [];
+    for (let a = 0; a <= Math.PI*2; a += 0.1) ringPts.push([Math.cos(a)*2.5, 0, Math.sin(a)*2.5]);
+    scene.add(mkLine(ringPts, '#ffffff'));
+    // Invalidation signal
+    const inv = [];
+    for (let i = 0; i < totalCores; i++) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(0.1), new THREE.MeshPhongMaterial({ color: 0xff4444, emissive: 0xff4444, emissiveIntensity: 1 }));
+      scene.add(d);
+      inv.push({ mesh: d, t: i/totalCores, radius: 2.5 });
+    }
+    makeParticles(scene, 100, '#00f0ff', 10);
+    let t = 0;
+    function animate() {
+      animId = requestAnimationFrame(animate);
+
+      // 🔴 MODE CONTROL
+      if (!isWorkingMode) {
+        scene.rotation.y = rotY;
+        scene.rotation.x = rotX;
+        camera.position.z = zoom;
+        renderer.render(scene, camera);
+        return;
+      }
+
+      // 🔵 SPEED CONTROL
+      t += 0.016 * animSpeed;
+
+      // 🎥 Camera
+      scene.rotation.y = rotY;
+      scene.rotation.x = rotX;
+      camera.position.z = zoom;
+
+      // ✅ CUSTOM ANIMATION HERE
+      coreObjs.forEach((c, i) => {
+        const si = Math.floor((t*0.3 + i*0.25)) % 4;
+        c.mesh.material.color.set(stateColors[states[si]]);
+        c.mesh.material.emissive.set(stateColors[states[si]]);
+      });
+      inv.forEach(d => {
+        const progress = (t * 0.5 + d.t) % 1;
+        const a = progress * Math.PI * 2;
+        d.mesh.position.set(Math.cos(a)*d.radius, 0, Math.sin(a)*d.radius);
+      });
+
+      renderer.render(scene, camera);
+    }
+    animate();
+  }
+
+  // ---- SCENE 6: Interconnect ----
+  function buildInterconnect() {
+    scene = new THREE.Scene();
+    addLight(scene);
+    zoom = 7;
+    // Mesh grid of nodes
+    const nodes = [];
+    const cols3 = ['#00f0ff','#ff6b35','#7fff00','#ff00aa'];
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        const isCore = (r+c) % 2 === 0;
+        const geo = isCore ? new THREE.BoxGeometry(0.7,0.7,0.2) : new THREE.SphereGeometry(0.2);
+        const color = isCore ? cols3[Math.floor((r*3+c)/2)%4] : '#888888';
+        const m = new THREE.Mesh(geo, mkMat(color));
+        m.position.set(-2 + c * 2, -2 + r * 2, 0);
+        scene.add(m);
+        nodes.push({ mesh: m, r, c, x: -2+c*2, y: -2+r*2 });
+      }
+    }
+    // Draw mesh edges
+    nodes.forEach(n => {
+      nodes.forEach(m => {
+        if (Math.abs(n.r-m.r) + Math.abs(n.c-m.c) === 1 && n.r*3+n.c < m.r*3+m.c) {
+          scene.add(mkLine([[n.x,n.y,0],[m.x,m.y,0]], '#334455'));
+        }
+      });
+    });
+    // Data packets travelling edges
+    const pkts = [];
+    for (let i = 0; i < 12; i++) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(0.08), new THREE.MeshPhongMaterial({ color: new THREE.Color(cols3[i%4]), emissive: new THREE.Color(cols3[i%4]), emissiveIntensity: 1 }));
+      scene.add(d);
+      const src = nodes[Math.floor(Math.random()*9)];
+      const dst = nodes[Math.floor(Math.random()*9)];
+      pkts.push({ mesh: d, src, dst, t: i/12 });
+    }
+    makeParticles(scene, 80, '#00f0ff', 10);
+    let t = 0;
+    function animate() {
+      animId = requestAnimationFrame(animate);
+
+      // 🔴 MODE CONTROL
+      if (!isWorkingMode) {
+        scene.rotation.y = rotY;
+        scene.rotation.x = rotX;
+        camera.position.z = zoom;
+        renderer.render(scene, camera);
+        return;
+      }
+
+      // 🔵 SPEED CONTROL
+      t += 0.016 * animSpeed;
+
+      // 🎥 Camera
+      scene.rotation.y = rotY;
+      scene.rotation.x = rotX;
+      camera.position.z = zoom;
+
+      // ✅ CUSTOM ANIMATION HERE
+      pkts.forEach(p => {
+        const progress = (t * 0.3 + p.t) % 1;
+        p.mesh.position.x = p.src.x + (p.dst.x - p.src.x) * progress;
+        p.mesh.position.y = p.src.y + (p.dst.y - p.src.y) * progress;
+        p.mesh.position.z = Math.sin(progress * Math.PI) * 0.5;
+      });
+
+      renderer.render(scene, camera);
+    }
+    animate();
+  }
+
+  // ---- SCENE 7: Amdahl's Law ----
+  function buildAmdahl() {
+    scene = new THREE.Scene();
+    addLight(scene);
+    zoom = 7;
+    // Bar chart showing speedup vs cores
+    const vals = [1, 1.6, 2.0, 2.3, 2.5, 2.6, 2.65, 2.7];
+    const barColor = '#00f0ff', serialColor = '#ff4444';
+    vals.forEach((v, i) => {
+      const h = v;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.5, h, 0.5), mkMat(barColor));
+      bar.position.set(-3.5 + i * 1, h/2 - 2, 0);
+      scene.add(bar);
+      // Serial cap line
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.5), mkMat(serialColor));
+      cap.position.set(-3.5 + i * 1, v - 2, 0.3);
+      scene.add(cap);
+    });
+    // Ideal line
+    const idealPts = vals.map((v, i) => [-3.5+i, i+1-2, 0.5]);
+    scene.add(mkLine(idealPts, '#7fff00'));
+    // Actual line
+    const actualPts = vals.map((v, i) => [-3.5+i, v-2, 0.5]);
+    scene.add(mkLine(actualPts, '#00f0ff'));
+    // Serial bottleneck plane
+    const sp = new THREE.Mesh(new THREE.PlaneGeometry(8, 0.1), new THREE.MeshBasicMaterial({ color: 0xff4444, transparent: true, opacity: 0.4 }));
+    sp.position.set(0, 0.7, 0.4);
+    scene.add(sp);
+    // Floating packets
+    const flts = [];
+    for (let i = 0; i < 20; i++) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(0.06), new THREE.MeshPhongMaterial({ color: 0x00f0ff, emissive: 0x00f0ff, emissiveIntensity: 1 }));
+      scene.add(d); flts.push({ mesh: d, t: i/20, lane: i%8 });
+    }
+    makeParticles(scene, 60, '#00f0ff', 10);
+    let t = 0;
+    function animate() {
+      animId = requestAnimationFrame(animate);
+
+      // 🔴 MODE CONTROL
+      if (!isWorkingMode) {
+        scene.rotation.y = rotY;
+        scene.rotation.x = rotX;
+        camera.position.z = zoom;
+        renderer.render(scene, camera);
+        return;
+      }
+
+      // 🔵 SPEED CONTROL
+      t += 0.016 * animSpeed;
+
+      // 🎥 Camera
+      scene.rotation.y = rotY;
+      scene.rotation.x = rotX;
+      camera.position.z = zoom;
+
+      // ✅ CUSTOM ANIMATION HERE
+      sp.material.opacity = 0.3 + Math.sin(t*2)*0.1;
+      flts.forEach(p => {
+        const progress = (t * 0.4 + p.t) % 1;
+        p.mesh.position.set(-3.5 + p.lane, -2 + progress * vals[p.lane], 0.3);
+      });
+
+      renderer.render(scene, camera);
+    }
+    animate();
+  }
+
+  // ---- SCENE 8: Memory Interface ----
+  function buildMemory() {
+    scene = new THREE.Scene();
+    addLight(scene);
+    zoom = 6;
+    // CPU block
+    const cpu = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 0.4), mkMat('#00f0ff'));
+    cpu.position.set(0, 1.5, 0);
+    scene.add(cpu);
+    // Memory controller inside CPU
+    const mc = new THREE.Mesh(new THREE.BoxGeometry(1, 0.5, 0.3), mkMat('#7fff00'));
+    mc.position.set(0, 0.8, 0.2);
+    scene.add(mc);
+    // Bus lines
+    for (let i = -0.8; i <= 0.8; i += 0.4) {
+      scene.add(mkLine([[i, 0.5, 0],[i, -1, 0]], i%0.8===0 ? '#ff6b35' : '#334455'));
+    }
+    // RAM modules
+    for (let i = 0; i < 2; i++) {
+      const ram = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2, 0.15), mkMat('#ff6b35'));
+      ram.position.set(-1.5 + i * 3, -2, 0);
+      scene.add(ram);
+      // chips on ram
+      for (let c = 0; c < 8; c++) {
+        const chip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.15, 0.1), mkMat('#223344'));
+        chip.position.set(-0.5 + (c%4)*0.35, -1.5 + Math.floor(c/4)*0.5, 0.12);
+        chip.position.x += ram.position.x; chip.position.y += ram.position.y;
+        scene.add(chip);
+      }
+    }
+    // Data burst packets on bus
+    const bursts = [];
+    for (let i = 0; i < 12; i++) {
+      const d = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.08), new THREE.MeshPhongMaterial({ color: i%2===0 ? 0x00f0ff : 0xff6b35, emissive: i%2===0 ? 0x00f0ff : 0xff6b35, emissiveIntensity: 1 }));
+      scene.add(d);
+      bursts.push({ mesh: d, t: i/12, lane: -0.8 + (i%5)*0.4, dir: i%2===0 ? 1 : -1 });
+    }
+    makeParticles(scene, 80, '#00f0ff', 10);
+    let t = 0;
+    function animate() {
+      animId = requestAnimationFrame(animate);
+
+      // 🔴 MODE CONTROL
+      if (!isWorkingMode) {
+        scene.rotation.y = rotY;
+        scene.rotation.x = rotX;
+        camera.position.z = zoom;
+        renderer.render(scene, camera);
+        return;
+      }
+
+      // 🔵 SPEED CONTROL
+      t += 0.016 * animSpeed;
+
+      // 🎥 Camera
+      scene.rotation.y = rotY;
+      scene.rotation.x = rotX;
+      camera.position.z = zoom;
+
+      // ✅ CUSTOM ANIMATION HERE
+      cpu.material.emissiveIntensity = 0.2 + Math.sin(t*2)*0.1;
+      mc.material.emissiveIntensity = 0.4 + Math.sin(t*4)*0.2;
+      bursts.forEach(b => {
+        const progress = (t * 0.4 + b.t) % 1;
+        b.mesh.position.x = b.lane;
+        b.mesh.position.y = b.dir > 0 ? -1 + progress * 2 : 1 - progress * 2;
+      });
+
+      renderer.render(scene, camera);
+    }
+    animate();
+  }
+
+  // ---- SCENE 9: Applications ----
+  function buildApplications() {
+    scene = new THREE.Scene();
+    addLight(scene);
+    zoom = 8;
+    // Multiple device shapes orbiting
+    const shapes = [
+      { name: 'PC', geo: new THREE.BoxGeometry(1.5,1.8,0.3), color:'#00f0ff', pos:[0,2,0] },
+      { name: 'Phone', geo: new THREE.BoxGeometry(0.6,1.2,0.1), color:'#ff6b35', pos:[2.5,0,0] },
+      { name: 'Server', geo: new THREE.BoxGeometry(2,0.5,0.8), color:'#7fff00', pos:[0,-2,0] },
+      { name: 'GPU', geo: new THREE.BoxGeometry(2.5,0.4,0.6), color:'#ff00aa', pos:[-2.5,0,0] },
+    ];
+    const meshes = [];
+    shapes.forEach(s => {
+      const m = new THREE.Mesh(s.geo, mkMat(s.color));
+      m.position.set(...s.pos);
+      scene.add(m);
+      meshes.push(m);
+      // lots of tiny cores visible on each
+      for (let i = 0; i < 8; i++) {
+        const c = new THREE.Mesh(new THREE.BoxGeometry(0.15,0.12,0.05), mkMat(s.color));
+        c.position.set(s.pos[0]-0.4+i%4*0.25, s.pos[1]-0.1+Math.floor(i/4)*0.2, s.pos[2]+0.2);
+        scene.add(c);
+      }
+      scene.add(mkLine([[0,0,0],s.pos], s.color));
+    });
+    // Massive packet storm
+    const pkts = [];
+    const allColors = ['#00f0ff','#ff6b35','#7fff00','#ff00aa'];
+    for (let i = 0; i < 30; i++) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(0.06), new THREE.MeshPhongMaterial({ color: new THREE.Color(allColors[i%4]), emissive: new THREE.Color(allColors[i%4]), emissiveIntensity: 1 }));
+      scene.add(d);
+      const si = i % 4, di = (i+1) % 4;
+      pkts.push({ mesh: d, t: i/30, src: shapes[si].pos, dst: shapes[di].pos });
+    }
+    makeParticles(scene, 200, '#00f0ff', 14);
+    let t = 0;
+    function animate() {
+      animId = requestAnimationFrame(animate);
+
+      // 🔴 MODE CONTROL
+      if (!isWorkingMode) {
+        scene.rotation.y = rotY;
+        scene.rotation.x = rotX;
+        camera.position.z = zoom;
+        renderer.render(scene, camera);
+        return;
+      }
+
+      // 🔵 SPEED CONTROL
+      t += 0.016 * animSpeed;
+
+      // 🎥 Camera
+      scene.rotation.y = rotY;
+      scene.rotation.x = rotX;
+      camera.position.z = zoom;
+
+      // ✅ CUSTOM ANIMATION HERE
+      meshes.forEach((m, i) => m.scale.y = 1 + Math.sin(t*1.5+i)*0.05);
+      pkts.forEach(p => {
+        const progress = (t * 0.4 + p.t) % 1;
+        p.mesh.position.x = p.src[0] + (p.dst[0]-p.src[0])*progress;
+        p.mesh.position.y = p.src[1] + (p.dst[1]-p.src[1])*progress;
+        p.mesh.position.z = Math.sin(progress*Math.PI)*1.5;
+      });
+
+      renderer.render(scene, camera);
+    }
+    animate();
+  }
+
+  const SCENE_BUILDERS = [
+    buildOverview, buildCore, buildPipeline, buildCache, buildParallel,
+    buildCoherence, buildInterconnect, buildAmdahl, buildMemory, buildApplications
+  ];
+
+  // ============================================================
+  // PAGE SWITCHING
+  // ============================================================
+  function goTo(idx) {
+    if (idx < 0 || idx > 9) return;
+    clearScene();
+    currentPage = idx;
+    rotX = 0.2; rotY = 0;
+    stepMode = false; currentStep = 0;
+    // Show/hide controls per page
+    document.getElementById('core-toggle-wrap').style.display = (idx === 0 || idx === 4) ? 'flex' : 'none';
+    document.getElementById('step-controls').style.display = (idx === 2) ? 'flex' : 'none';
+    document.getElementById('step-label').textContent = 'Stage 1/4';
+    renderPanel(PAGES[idx]);
+    SCENE_BUILDERS[idx]();
+    startPerfCounters();
+    playSound('whoosh');
+  }
+
+  function changePage(dir) {
+    goTo(currentPage + dir);
+  }
+
+  // ============================================================
+  // KEYBOARD
+  // ============================================================
+  window.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight') changePage(1);
+    if (e.key === 'ArrowLeft') changePage(-1);
+  });
+
+  // ============================================================
+  // ADVANCED SIMULATION FEATURES
+  // ============================================================
+
+  // 🌍 Feature 1: Live CPU Stats
+  function updateCoreStats() {
+    for (let i = 1; i <= 4; i++) {
+      if (disabledCore !== null && disabledCore === (i - 1)) {
+        document.getElementById("core" + i).innerText = `Disabled`;
+        document.getElementById("core" + i).style.color = '#ff4444';
+        continue;
+      }
+      let load = Math.floor(Math.random() * 100);
+      let status = load < 20 ? "Idle" : load + "%";
+      document.getElementById("core" + i).innerText = status;
+      document.getElementById("core" + i).style.color = load > 85 ? '#ff4444' : 'var(--accent3)';
+    }
+  }
+  setInterval(updateCoreStats, 1000);
+
+  // 🚀 Feature 2: Task Distribution Simulation
+  function runTaskSimulation() {
+    for (let i = 0; i < 10; i++) {
+      let task = new THREE.Mesh(
+        new THREE.SphereGeometry(0.1),
+        new THREE.MeshBasicMaterial({ color: 0xffff00 })
+      );
+
+      task.position.set(-3, Math.random() * 2 - 1, 0); // randomize y
+      if (scene) scene.add(task);
+
+      let targetCore = i % 4;
+
+      // Handle failed core logic
+      if (targetCore === disabledCore) {
+        targetCore = (targetCore + 1) % 4;
+      }
+
+      let targetX = -2.25 + targetCore * 1.5;
+      let progress = 0;
+
+      task.userData = task.userData || {};
+      task.userData.animate = (t) => {
+        progress += 0.01;
+        task.position.x = -3 + progress * (targetX + 3);
+        if (progress >= 1) {
+          task.position.set(targetX, 0, 0);
+          task.visible = false;
+        }
+      };
+    }
+  }
+
+  // ⚡ Feature 3: Cache Hit vs Miss
+  function simulateCache(isHit) {
+    const data = new THREE.Mesh(
+      new THREE.SphereGeometry(0.1),
+      new THREE.MeshBasicMaterial({
+        color: isHit ? 0x00ff00 : 0xff0000
+      })
+    );
+
+    if (scene) scene.add(data);
+
+    let progress = 0;
+    data.userData = data.userData || {};
+    data.userData.animate = (t) => {
+      progress += isHit ? 0.05 : 0.01;
+      data.position.x = -2 + progress * 4;
+
+      if (!isHit && progress > 0.5) {
+        data.position.y = -1; // go to RAM
+      }
+    };
+  }
+
+  // 🔥 Feature 4: Core Failure
+  let disabledCore = null;
+  function disableCore() {
+    disabledCore = Math.floor(Math.random() * 4);
+    alert("Core " + (disabledCore + 1) + " Disabled completely (Simulation Event)");
+  }
+
+  // 🌡️ Feature 5: Heat Visualization
+  function updateHeat(cores) {
+    if (!cores || cores.length === 0) return;
+    cores.forEach((core, i) => {
+      if (i === disabledCore) {
+        if (core.material && core.material.color) {
+          core.material.color.setRGB(0.2, 0.2, 0.2);
+        }
+        return;
+      }
+      let load = Math.random();
+      let color = new THREE.Color();
+      color.setRGB(load, 0, 1 - load);
+      if (core.material && core.material.color) {
+        // smoothly lerp towards extreme colors
+        core.material.color.lerp(color, 0.1);
+      }
+    });
+  }
+
+  // 🎥 Feature 6: Auto Camera Tour
+  function startTour() {
+    let steps = [
+      { z: 6 },
+      { z: 4 },
+      { z: 2 },
+      { z: zoom } // return to original
+    ];
+
+    let i = 0;
+    let interval = setInterval(() => {
+      zoom = steps[i].z;
+      i++;
+
+      if (i >= steps.length) clearInterval(interval);
+    }, 1500);
+  }
+
+  // 🗣️ Feature 7: Voice Narration
+  let voiceEnabled = true;
+
+  function toggleVoice() {
+    voiceEnabled = !voiceEnabled;
+    const btn = document.getElementById('voice-toggle-btn');
+    if (btn) btn.innerHTML = voiceEnabled ? "🔊 Toggle Voice" : "🔇 Voice Off";
+    if (!voiceEnabled && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
+
+  function speak(text) {
+    if (!voiceEnabled || !('speechSynthesis' in window)) return;
+    
+    window.speechSynthesis.cancel(); // clear previous
+    const msg = new SpeechSynthesisUtterance(text);
+    
+    const voices = window.speechSynthesis.getVoices();
+    // Try to find a high-quality Google voice if available, fallback to default
+    msg.voice = voices.find(v => v.name.includes("Google")) || voices.find(v => v.lang.includes("en-US")) || voices[0];
+    
+    msg.rate = 1.0;
+    msg.pitch = 1.0;
+    msg.volume = 1.0;
+    window.speechSynthesis.speak(msg);
+  }
+
+  // 🏆 Feature 8: Real CPU Comparison
+  const cpuData = {
+    intel: {
+      name: "Intel Core i7",
+      cores: 8,
+      cache: "16MB L3",
+      architecture: "Hybrid (P + E cores)",
+      icon: "⚡"
+    },
+    amd: {
+      name: "AMD Ryzen 7",
+      cores: 8,
+      cache: "32MB L3",
+      architecture: "Zen Architecture",
+      icon: "🔥"
+    },
+    mobile: {
+      name: "Mobile SoC",
+      cores: 6,
+      cache: "8MB L3",
+      architecture: "Power Efficient ARM",
+      icon: "📱"
+    },
+    desktop: {
+      name: "Desktop Workstation",
+      cores: 12,
+      cache: "64MB L3",
+      architecture: "High Performance x86",
+      icon: "🖥️"
+    }
+  };
+
+  let currentCPU = "intel";
+
+  function updateCPUInfo() {
+    const selected = document.getElementById("cpuSelect").value;
+    currentCPU = selected;
+    const cpu = cpuData[selected];
+
+    let colorStyle = cpu.cores > 8 ? "color: #00ff66;" : "color: #aaaaaa;";
+    
+    document.getElementById("cpuInfo").innerHTML = `
+      <b style="color:white; font-size:14px;">${cpu.icon} ${cpu.name}</b><br>
+      <div style="margin-top:6px; ${colorStyle}">
+        Cores: ${cpu.cores}<br>
+        Cache: ${cpu.cache}<br>
+        Arch: ${cpu.architecture}
+      </div>
+    `;
+
+    // 🔄 REBUILD SCENE
+    if (SCENE_BUILDERS && SCENE_BUILDERS[currentPage]) {
+      clearScene();
+      SCENE_BUILDERS[currentPage]();
+    }
+  }
+
+  // Run once immediately to populate panel
+  setTimeout(updateCPUInfo, 100);
+
+    // ===================== FINAL FIX PATCH =====================
+
+const pageNarration = [
+  "This is an overview of a multicore processor architecture.",
+  "This is a single core. It contains the ALU, control unit, and registers.",
+  "This shows the instruction cycle: fetch, decode, execute, and write back.",
+  "This is the cache hierarchy from L1 down to RAM.",
+  "This demonstrates parallel processing using multiple cores.",
+  "This shows cache coherence between different cores.",
+  "This is the interconnection network routing data between cores.",
+  "This explains Amdahl's law for calculating theoretical speedup performance.",
+  "This shows the memory interface and data bus communicating with RAM.",
+  "These are real world applications of multicore processors across different scale devices."
+];
+
+// AUTO ENABLE FEATURES ON PAGE CHANGE
+const originalGoTo = goTo;
+goTo = function(i) {
+  originalGoTo(i);
+
+  // Enable core toggle only on Parallel page
+  document.getElementById('core-toggle-wrap').style.display =
+    (i === 4) ? 'flex' : 'none';
+
+  // Enable step mode only on pipeline page
+  document.getElementById('step-controls').style.display =
+    (i === 2) ? 'flex' : 'none';
+
+  // Reset step state
+  stepMode = false;
+  currentStep = 0;
+
+  // Start performance counters
+  startPerfCounters();
+
+  // 🔥 Auto Voice Narration
+  if (pageNarration[i]) speak(pageNarration[i]);
+};
+
+// ===================== SAFE USERDATA =====================
+function applyUserData(mesh, label, info) {
+  mesh.userData = {
+    label: label || "Component",
+    info: info || "Part of CPU architecture"
+  };
+}
+
+// ===================== FIX MODE CONTROL =====================
+const originalAnimate = requestAnimationFrame;
+function safeAnimate(callback) {
+  return requestAnimationFrame(() => {
+    if (isWorkingMode) callback();
+    else renderer.render(scene, camera);
+  });
+}
+
+// ===================== SOUND AUTO FLOW =====================
+setInterval(() => {
+  if (isWorkingMode && Math.random() < 0.2) {
+    playSound('whoosh');
+  }
+}, 1000);
+
+// ===================== CORE TOGGLE PATCH =====================
+function getCoreCount() {
+  if (isSingleCore) return 1;
+  return cpuData[currentCPU].cores;
+}
+
+// ===================== CLICK SAFETY =====================
+document.getElementById('c').addEventListener('click', () => {
+  playSound('click');
+});
+
+// ===================== PERFORMANCE AUTO START =====================
+startPerfCounters();
+  // ============================================================
+  // INIT
+  // ============================================================
+  buildNav();
+  initThree();
+  goTo(0);
+  </script>
+  </body>
+  </html>
